@@ -1,0 +1,36 @@
+# Which model each agent uses. Model strings use LiteLLM's "provider/model" format,
+# so switching providers is a config change, not a code change.
+# Free-tier model names change: check console.groq.com and aistudio.google.com
+# if a call fails with "model not found".
+
+defaults:
+  temperature: 0.0
+  max_tokens: 1024
+
+agents:
+  supervisor:          # short input, short label output -> small local model
+    model: ollama_chat/qwen3:1.7b
+    max_tokens: 256
+
+  test_analyst:        # reasoning over log excerpts -> large free cloud model
+    model: groq/openai/gpt-oss-120b
+    fallback: gemini/gemini-2.5-flash
+
+  build_analyst:
+    model: groq/openai/gpt-oss-120b
+    fallback: gemini/gemini-2.5-flash
+
+  infra_analyst:
+    model: groq/openai/gpt-oss-120b
+    fallback: gemini/gemini-2.5-flash
+
+  verifier:            # plain code checks cited lines exist; the LLM judges support
+    model: groq/openai/gpt-oss-120b
+    fallback: gemini/gemini-2.5-flash
+    max_tokens: 512
+
+  reporter:            # mostly formatting into the TriageReport schema
+    model: ollama_chat/qwen3:1.7b
+
+embeddings:
+  model: ollama/nomic-embed-text
