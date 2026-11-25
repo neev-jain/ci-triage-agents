@@ -4,14 +4,14 @@ A multi-agent system that triages failed CI runs. Given a build log, it classifi
 identifies the root cause, and cites the exact log lines that prove it. A verifier agent rejects
 any claim whose evidence doesn't hold up.
 
-> Status: step 1 of 6 (project setup). Results and a demo will appear here as the build progresses.
+> Status: step 2 of 6 (data and log reducer). Results and a demo will appear here as the build progresses.
 
 ## Architecture
 
 ```
 Failed CI run
    │
-Log reducer            plain Python: strip noise, collapse repeats, mine templates
+Log reducer            plain Python: strip noise, collapse repeats, fit a line budget
    │
 Triage supervisor      local small model: classify, pick specialists
    ├── Test analyst    ┐
@@ -52,7 +52,37 @@ uv run --env-file .env python scripts/check_env.py
 uv run pytest
 ```
 
+## Log reducer
+
+Raw CI logs are long (LogChunks median: ~1,600 lines) and mostly noise. The reducer is plain
+Python, no LLM:
+
+1. **Clean:** strip colour codes, timestamps and CI markers; keep only the final state of
+   progress bars; drop blank lines.
+2. **Compress:** fold exact repeats into one line with a count; fold runs of lines that differ
+   only in numbers (counters, progress) into first line, marker, last line.
+3. **Select:** fit a line budget, keeping the end of the log, windows around strong error lines,
+   the first few lines, then windows around weak hints such as warnings.
+
+Every kept line carries its **original line numbers**, so agents cite lines that exist in the raw
+log and evidence is scored directly against human labels.
+
+Measured on LogChunks (`scripts/measure_reducer.py`, budget 200 lines):
+
+| View | Median size vs raw | Median tokens | Evidence lines kept | Cases with all evidence |
+|---|---|---|---|---|
+| Reduce only | | | | |
+| Reduce + select | | | | |
+| Last 200 lines (baseline) | | | | |
+
 ## Data
 
 Evaluated on public data only: [LogChunks](https://zenodo.org/records/3632351) (797 labeled CI logs,
-CC-BY 4.0).
+CC-BY 4.0). Labels mark the chunk of text explaining each failure; `scripts/prepare_data.py`
+locates each chunk's line range in its log and splits the data **by repository** (25% dev, 75%
+eval), so evaluation always runs on projects the system has never seen.
+
+```bash
+uv run python scripts/prepare_data.py --zip /path/to/LogChunks.zip
+uv run python scripts/measure_reducer.py
+```

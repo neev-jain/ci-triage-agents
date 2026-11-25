@@ -29,7 +29,11 @@ class FailureCategory(StrEnum):
 
 
 class EvidenceSpan(BaseModel):
-    """An inclusive, 1-indexed range of lines in the reduced log."""
+    """An inclusive, 1-indexed range of ORIGINAL log line numbers.
+
+    The reducer keeps original numbering, so agents cite lines that exist in the raw log and
+    can be scored directly against human labels.
+    """
 
     start_line: int = Field(ge=1)
     end_line: int = Field(ge=1)
