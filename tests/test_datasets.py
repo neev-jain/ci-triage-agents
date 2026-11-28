@@ -4,6 +4,7 @@ from ci_triage.datasets import (
     LabeledCase,
     load_logchunks,
     locate_chunk,
+    locate_chunk_fuzzy,
     read_jsonl,
     split_by_repo,
     write_jsonl,
@@ -64,6 +65,62 @@ def test_locate_chunk_matches_text_wrapped_differently() -> None:
     assert locate_chunk(log, "build failed: undefined reference to foo") == EvidenceSpan(
         start_line=2, end_line=3
     )
+
+
+def test_locate_chunk_ignores_colour_code_leftovers_in_labels() -> None:
+    # Real LogChunks shape: the log has full colour codes, the XML label lost the \x1b
+    log = (
+        "Running tests\n"
+        "Nancy.Testing.Tests.BrowserFixture.Should_return_JSON [FAIL]\n"
+        "\x1b[m\x1b[37m      Assert.Equal() Failure\n"
+        "\x1b[m\x1b[37m      Expected: 1\n"
+        "\x1b[m\x1b[30;1m      Stack Trace:\n"
+        "Done"
+    )
+    chunk = (
+        "Nancy.Testing.Tests.BrowserFixture.Should_return_JSON [FAIL]\n\n"
+        "[m[37m      Assert.Equal() Failure\n\n"
+        "[m[37m      Expected: 1\n\n"
+        "[m[30;1m      Stack Trace:"
+    )
+    assert locate_chunk(log, chunk) == EvidenceSpan(start_line=2, end_line=5)
+
+
+def test_bracketed_text_still_matches_when_it_looks_like_a_colour_code() -> None:
+    log = "x\n[main] ERROR build broke\ny"
+    assert locate_chunk(log, "[main] ERROR build broke") == EvidenceSpan(start_line=2, end_line=2)
+
+
+def test_fuzzy_match_tolerates_an_edited_middle_line() -> None:
+    log = "\n".join(
+        [
+            "setup",
+            "FAILED test_parse_config_file",
+            "AssertionError: expected 3 got 4",
+            "  at parser.py line 88",
+            "1 test failed",
+            "cleanup",
+        ]
+    )
+    chunk = (
+        "FAILED test_parse_config_file\n"
+        "AssertionError: expected 3 but received 4\n"  # differs from the log
+        "  at parser.py line 88\n"
+        "1 test failed"
+    )
+    assert locate_chunk(log, chunk) is None
+    assert locate_chunk_fuzzy(log, chunk) == EvidenceSpan(start_line=2, end_line=5)
+
+
+def test_fuzzy_match_rejects_when_most_lines_are_missing() -> None:
+    log = "FAILED test_alpha_module\nnoise\nnoise\nnoise\n1 test failed in suite"
+    chunk = (
+        "FAILED test_alpha_module\n"
+        "TypeError: unsupported operand\n"
+        "File engine.py line 12\n"
+        "1 test failed in suite"
+    )
+    assert locate_chunk_fuzzy(log, chunk) is None
 
 
 def test_locate_chunk_returns_none_when_absent() -> None:

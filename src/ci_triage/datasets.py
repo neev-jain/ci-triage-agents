@@ -30,6 +30,9 @@ from ci_triage.reducer import clean_line
 from ci_triage.schemas import EvidenceSpan
 
 NON_ALNUM = re.compile(r"[^0-9a-z]")
+# Colour codes that lost their invisible \x1b start character, e.g. "[m", "[37m", "[30;1m",
+# "[0K". XML cannot store \x1b, so LogChunks labels keep only these visible leftovers.
+ANSI_REMNANT = re.compile(r"\[[0-9;]*[mK]")
 
 
 @dataclass(frozen=True)
@@ -104,29 +107,66 @@ def load_logchunks(root: Path) -> list[LogChunksCase]:
     return sorted(cases, key=lambda c: c.case_id)
 
 
-def _squash(text: str) -> str:
-    return NON_ALNUM.sub("", text.lower())
+def _normalize(line: str) -> str:
+    """Reduce a line to lowercase letters and digits for matching.
+
+    Applied identically to log lines and label lines. Removing colour-code leftovers on both
+    sides is safe: if real text like "[main]" loses its "[m", it loses it on both sides.
+    """
+    return NON_ALNUM.sub("", ANSI_REMNANT.sub("", clean_line(line, max_chars=10**9)).lower())
 
 
 def locate_chunk(log_text: str, chunk: str) -> EvidenceSpan | None:
     """Find the original line range of `chunk` inside `log_text`, or None if not found.
 
     The chunk and the log differ in whitespace, escape codes and line wrapping, so both are
-    cleaned and reduced to lowercase letters and digits before matching. Character offsets
-    are then mapped back to original (1-indexed) line numbers.
+    normalized to lowercase letters and digits and matched as one continuous string.
+    Character offsets are then mapped back to original (1-indexed) line numbers.
     """
-    target = _squash("".join(clean_line(line, max_chars=10**9) for line in chunk.split("\n")))
+    target = "".join(_normalize(line) for line in chunk.split("\n"))
     if not target:
         return None
-    lines = log_text.split("\n")
-    squashed = [_squash(clean_line(line, max_chars=10**9)) for line in lines]
-    ends = list(accumulate(len(s) for s in squashed))  # ends[i] = chars up to end of line i
-    position = "".join(squashed).find(target)
+    normalized = [_normalize(line) for line in log_text.split("\n")]
+    ends = list(accumulate(len(s) for s in normalized))  # ends[i] = chars up to end of line i
+    position = "".join(normalized).find(target)
     if position < 0:
         return None
     start = bisect_right(ends, position)
     end = bisect_right(ends, position + len(target) - 1)
     return EvidenceSpan(start_line=start + 1, end_line=end + 1)
+
+
+def locate_chunk_fuzzy(
+    log_text: str, chunk: str, *, min_line_chars: int = 8, min_found: float = 0.6
+) -> EvidenceSpan | None:
+    """Fallback when the exact match fails: anchor on the chunk's first and last lines.
+
+    Handles labels that differ slightly from the log (a line edited, dropped or reordered).
+    Accepts a span only if it starts at the first chunk line, ends at the last one, is at most
+    three times the chunk's length, and contains at least `min_found` of the chunk's lines.
+    """
+    wanted = [
+        n for n in (_normalize(line) for line in chunk.split("\n")) if len(n) >= min_line_chars
+    ]
+    if len(wanted) < 2:
+        return None
+    normalized = [_normalize(line) for line in log_text.split("\n")]
+    max_span = 3 * len(chunk.split("\n")) + 10
+
+    def contains(log_index: int, piece: str) -> bool:
+        return bool(normalized[log_index]) and piece in normalized[log_index]
+
+    for start in (i for i in range(len(normalized)) if contains(i, wanted[0])):
+        window_end = min(len(normalized), start + max_span)
+        for end in range(start + 1, window_end):
+            if not contains(end, wanted[-1]):
+                continue
+            window = normalized[start : end + 1]
+            found = sum(any(piece in line for line in window if line) for piece in wanted)
+            if found / len(wanted) >= min_found:
+                return EvidenceSpan(start_line=start + 1, end_line=end + 1)
+            break
+    return None
 
 
 @dataclass(frozen=True)
@@ -140,6 +180,7 @@ class LabeledCase:
     split: str  # "dev" or "eval"
     evidence: EvidenceSpan
     log_line_count: int
+    match: str = "exact"  # how the chunk was located: "exact" or "fuzzy"
 
     def to_json(self) -> str:
         data = asdict(self)

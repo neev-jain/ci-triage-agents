@@ -21,6 +21,7 @@ from ci_triage.datasets import (
     LabeledCase,
     load_logchunks,
     locate_chunk,
+    locate_chunk_fuzzy,
     split_by_repo,
     write_jsonl,
 )
@@ -66,7 +67,9 @@ def main() -> int:
     unmatched: list[str] = []
     for case in cases:
         log = case.read_log(root)
-        span = locate_chunk(log, case.chunk)
+        span, match = locate_chunk(log, case.chunk), "exact"
+        if span is None:
+            span, match = locate_chunk_fuzzy(log, case.chunk), "fuzzy"
         if span is None:
             unmatched.append(case.case_id)
             continue
@@ -79,6 +82,7 @@ def main() -> int:
                 split=splits[case.repo],
                 evidence=span,
                 log_line_count=len(log.split("\n")),
+                match=match,
             )
         )
 
@@ -89,6 +93,8 @@ def main() -> int:
     print()
     print(f"Labeled cases:      {len(cases)}")
     print(f"Chunk located:      {len(labeled)} ({len(labeled) / max(len(cases), 1):.1%})")
+    fuzzy = sum(c.match == "fuzzy" for c in labeled)
+    print(f"  exact / fuzzy:    {len(labeled) - fuzzy} / {fuzzy}")
     print(f"Chunk not found:    {len(unmatched)}")
     dev_repos, eval_repos = repos_per_split["dev"], repos_per_split["eval"]
     print(f"Repositories:       {len(splits)} (dev {dev_repos}, eval {eval_repos})")
