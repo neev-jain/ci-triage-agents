@@ -1,0 +1,30 @@
+{
+  "reduce": {
+    "median_size_vs_original": 0.6509,
+    "median_tokens": 11856.0,
+    "p90_tokens": 92876,
+    "mean_evidence_recall": 0.9931,
+    "all_evidence_kept": 0.9746,
+    "any_evidence_kept": 1.0
+  },
+  "select": {
+    "median_size_vs_original": 0.1032,
+    "median_tokens": 2638.0,
+    "p90_tokens": 4981,
+    "mean_evidence_recall": 0.7521,
+    "all_evidence_kept": 0.6751,
+    "any_evidence_kept": 0.8173
+  },
+  "tail": {
+    "median_size_vs_original": 0.1703,
+    "median_tokens": 4154.0,
+    "p90_tokens": 9150,
+    "mean_evidence_recall": 0.7091,
+    "all_evidence_kept": 0.6865,
+    "any_evidence_kept": 0.7335
+  },
+  "cases": {
+    "count": 788,
+    "max_lines": 200
+  }
+}
