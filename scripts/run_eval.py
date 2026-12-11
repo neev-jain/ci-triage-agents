@@ -17,25 +17,41 @@ import sys
 
 from ci_triage.agents.base import Pipeline
 from ci_triage.agents.heuristic import heuristic_pipeline
+from ci_triage.agents.single_agent import make_single_agent_pipeline
 from ci_triage.agents.single_call import make_single_call_pipeline
-from ci_triage.config import PROJECT_ROOT, Settings, load_model_routing
+from ci_triage.config import PROJECT_ROOT, AgentModel, Settings, load_model_routing
 from ci_triage.datasets import read_jsonl
 from ci_triage.eval.runner import run_pipeline, sample_cases
 from ci_triage.llm import LLMClient
 
 CASES_PATH = PROJECT_ROOT / "data" / "processed" / "cases.jsonl"
-PIPELINES = ("heuristic", "single_call")
+PIPELINES = ("heuristic", "single_call", "single_agent")
 
 
 def build_pipeline(name: str, args: argparse.Namespace) -> Pipeline:
     if name == "heuristic":
         return heuristic_pipeline
-    settings = Settings.from_env()
-    agent = load_model_routing().for_agent("baseline_single_call")
-    if args.model:
-        agent = agent.model_copy(update={"model": args.model, "extra": {}})
-    client = LLMClient.from_settings(settings, use_cache=not args.no_cache)
-    return make_single_call_pipeline(client, agent, use_fallback=args.allow_fallback)
+    routing = load_model_routing()
+    client = LLMClient.from_settings(Settings.from_env(), use_cache=not args.no_cache)
+
+    def agent(role: str) -> AgentModel:
+        config = routing.for_agent(role)
+        if args.model and not config.is_local:  # one cloud model for every pipeline: fair
+            config = config.model_copy(update={"model": args.model, "extra": {}})
+        return config
+
+    if name == "single_call":
+        return make_single_call_pipeline(
+            client, agent("baseline_single_call"), use_fallback=args.allow_fallback
+        )
+    if name == "single_agent":
+        return make_single_agent_pipeline(
+            client,
+            agent("baseline_single_agent"),
+            max_tool_rounds=args.tool_rounds,
+            use_fallback=args.allow_fallback,
+        )
+    raise ValueError(f"unknown pipeline {name!r}")
 
 
 def main() -> int:
@@ -44,7 +60,10 @@ def main() -> int:
     parser.add_argument("--split", choices=("dev", "eval"), default="dev")
     parser.add_argument("--limit", type=int, default=20, help="number of cases (default 20)")
     parser.add_argument("--max-lines", type=int, default=200, help="reducer line budget")
-    parser.add_argument("--model", help="override the model id, e.g. groq/openai/gpt-oss-20b")
+    parser.add_argument(
+        "--model", help="use this cloud model for every LLM pipeline, e.g. groq/openai/gpt-oss-20b"
+    )
+    parser.add_argument("--tool-rounds", type=int, default=3, help="max tool rounds per agent")
     parser.add_argument("--allow-fallback", action="store_true")
     parser.add_argument("--no-cache", action="store_true")
     args = parser.parse_args()

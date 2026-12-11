@@ -5,14 +5,14 @@ import httpx
 import pytest
 
 from ci_triage.config import AgentModel
-from ci_triage.llm import LLMClient, LLMError, Messages, extract_json
+from ci_triage.llm import Completion, LLMClient, LLMError, Messages, ToolCall, extract_json
 from ci_triage.schemas import Diagnosis, FailureCategory
 
 
 class FakeProvider:
     """Replays scripted replies; an Exception in the script is raised instead."""
 
-    def __init__(self, *replies: str | Exception) -> None:
+    def __init__(self, *replies: str | Completion | Exception) -> None:
         self.replies = list(replies)
         self.calls: list[dict[str, Any]] = []
 
@@ -25,12 +25,15 @@ class FakeProvider:
         max_tokens: int,
         json_mode: bool,
         extra: dict[str, Any],
-    ) -> tuple[str, int, int]:
-        self.calls.append({"model": model, "messages": messages, "extra": extra})
+        tools: list[dict[str, Any]] | None = None,
+    ) -> Completion:
+        self.calls.append({"model": model, "messages": messages, "extra": extra, "tools": tools})
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
-        return reply, 100, 10
+        if isinstance(reply, Completion):
+            return reply
+        return Completion(reply, 100, 10)
 
 
 AGENT = AgentModel(
@@ -120,3 +123,15 @@ def test_extract_json_handles_fences_and_prose() -> None:
     assert extract_json('Answer: {"a": {"b": 2}} hope that helps') == '{"a": {"b": 2}}'
     with pytest.raises(ValueError):
         extract_json("no json here")
+
+
+def test_tool_calls_are_returned_and_survive_the_cache(tmp_path: Path) -> None:
+    call = ToolCall("call_1", "search_log", '{"pattern": "error"}')
+    groq = FakeProvider(Completion("", 50, 5, (call,)))
+    client = LLMClient({"groq": groq}, cache_dir=tmp_path)
+    tools = [{"type": "function", "function": {"name": "search_log", "parameters": {}}}]
+    first = client.complete(AGENT, MESSAGES, tools=tools, json_mode=False)
+    again = client.complete(AGENT, MESSAGES, tools=tools, json_mode=False)
+    assert first.tool_calls == again.tool_calls == (call,)
+    assert again.cached and groq.calls[0]["tools"] == tools
+    assert first.assistant_message()["tool_calls"][0]["function"]["name"] == "search_log"

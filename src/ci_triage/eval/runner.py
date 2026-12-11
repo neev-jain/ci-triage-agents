@@ -68,11 +68,12 @@ def run_pipeline(
             wall = time.perf_counter() - started
 
             report = output.report
+            # Lines read through tools count as shown, even if the reducer had hidden them.
             score = score_case(
                 gold_lines(raw, case.evidence),
                 span_lines(report.evidence) if report else None,
-                shown=view.covered_original_lines(),
-                hidden=view.hidden_original_lines(),
+                shown=view.covered_original_lines() | output.seen_lines,
+                hidden=view.hidden_original_lines() - output.seen_lines,
                 content=content_lines(raw),
                 log_line_count=len(raw.split("\n")),
             )
@@ -94,6 +95,8 @@ def run_pipeline(
                 "models": sorted({c.model for c in output.calls}),
                 "tokens_in": tokens_in[-1],
                 "tokens_out": tokens_out[-1],
+                "tool_lines_read": len(output.seen_lines),
+                "trace": [event.__dict__ for event in output.trace],
                 "score": score.__dict__,
             }
             predictions.write(json.dumps(record) + "\n")

@@ -16,6 +16,13 @@ agents:
     extra:
       reasoning_effort: low
 
+  baseline_single_agent:  # step 3 baseline: one agent with search/read tools
+    model: groq/openai/gpt-oss-120b
+    fallback: gemini/gemini-2.5-flash
+    max_tokens: 2048
+    extra:
+      reasoning_effort: low
+
   supervisor:          # short input, short label output -> small local model
     model: ollama_chat/qwen3:1.7b
     max_tokens: 256

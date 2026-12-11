@@ -9,6 +9,7 @@ What the client adds on top of a raw API call:
 - a disk cache: the same request never costs tokens twice, so evaluation reruns are free
 - retries on rate limits (the openai SDK waits and retries on HTTP 429 by itself)
 - an optional fallback model when the primary one fails
+- tool calling (the model asks us to run a function, e.g. "search the log")
 - `complete_json`: parse the reply into a Pydantic model, and if that fails, show the model
   its own error once and ask again
 """
@@ -19,20 +20,21 @@ import hashlib
 import json
 import re
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, TypeVar, cast
+from typing import Any, Protocol, cast
 
 import httpx
 import openai
-from openai.types.chat import ChatCompletionMessageParam
+from openai.types.chat import ChatCompletionMessageParam, ChatCompletionToolParam
 from openai.types.shared_params import ResponseFormatJSONObject
 from pydantic import BaseModel, ValidationError
 
 from ci_triage.config import AgentModel, Settings
 
-Messages = list[dict[str, str]]
-T = TypeVar("T", bound=BaseModel)
+# Chat messages in OpenAI format. Plain turns are {"role": ..., "content": ...}; tool turns
+# also carry "tool_calls" or "tool_call_id", so values are not always strings.
+Messages = list[dict[str, Any]]
 
 OPENAI_COMPATIBLE_URLS = {
     "groq": "https://api.groq.com/openai/v1",
@@ -45,6 +47,23 @@ class LLMError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: str  # JSON text written by the model; parse it defensively
+
+
+@dataclass(frozen=True)
+class Completion:
+    """What a provider returns for one request."""
+
+    text: str
+    input_tokens: int
+    output_tokens: int
+    tool_calls: tuple[ToolCall, ...] = ()
+
+
+@dataclass(frozen=True)
 class LLMResult:
     text: str
     model: str  # the model id that actually answered (primary or fallback)
@@ -52,6 +71,23 @@ class LLMResult:
     output_tokens: int
     latency_s: float
     cached: bool = False
+    tool_calls: tuple[ToolCall, ...] = field(default=())
+
+    def assistant_message(self) -> dict[str, Any]:
+        """This reply as a message to append to the conversation."""
+        # APIs expect null content (not "") on a turn that only calls tools
+        content = self.text or (None if self.tool_calls else "")
+        message: dict[str, Any] = {"role": "assistant", "content": content}
+        if self.tool_calls:
+            message["tool_calls"] = [
+                {
+                    "id": call.id,
+                    "type": "function",
+                    "function": {"name": call.name, "arguments": call.arguments},
+                }
+                for call in self.tool_calls
+            ]
+        return message
 
 
 class Provider(Protocol):
@@ -64,9 +100,8 @@ class Provider(Protocol):
         max_tokens: int,
         json_mode: bool,
         extra: dict[str, Any],
-    ) -> tuple[str, int, int]:
-        """Return (text, input_tokens, output_tokens)."""
-        ...
+        tools: list[dict[str, Any]] | None = None,
+    ) -> Completion: ...
 
 
 class OpenAICompatibleProvider:
@@ -86,9 +121,13 @@ class OpenAICompatibleProvider:
         max_tokens: int,
         json_mode: bool,
         extra: dict[str, Any],
-    ) -> tuple[str, int, int]:
+        tools: list[dict[str, Any]] | None = None,
+    ) -> Completion:
         response_format: ResponseFormatJSONObject | openai.Omit = (
-            {"type": "json_object"} if json_mode else openai.omit
+            {"type": "json_object"} if json_mode and not tools else openai.omit
+        )
+        tool_params: list[ChatCompletionToolParam] | openai.Omit = (
+            cast(list[ChatCompletionToolParam], tools) if tools else openai.omit
         )
         response = self._client.chat.completions.create(
             model=model,
@@ -96,13 +135,21 @@ class OpenAICompatibleProvider:
             temperature=temperature,
             max_tokens=max_tokens,
             response_format=response_format,
+            tools=tool_params,
             extra_body=extra or None,  # provider-specific fields, sent as-is
         )
+        message = response.choices[0].message
+        calls = tuple(
+            ToolCall(call.id, call.function.name, call.function.arguments or "{}")
+            for call in (message.tool_calls or [])
+            if call.type == "function"
+        )
         usage = response.usage
-        return (
-            response.choices[0].message.content or "",
+        return Completion(
+            message.content or "",
             usage.prompt_tokens if usage else 0,
             usage.completion_tokens if usage else 0,
+            calls,
         )
 
 
@@ -121,7 +168,10 @@ class OllamaProvider:
         max_tokens: int,
         json_mode: bool,
         extra: dict[str, Any],
-    ) -> tuple[str, int, int]:
+        tools: list[dict[str, Any]] | None = None,
+    ) -> Completion:
+        if tools:
+            raise LLMError("tool calling is only used with cloud models in this project")
         body: dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -134,7 +184,7 @@ class OllamaProvider:
         response = self._client.post("/api/chat", json=body)
         response.raise_for_status()
         data = response.json()
-        return (
+        return Completion(
             data.get("message", {}).get("content", ""),
             int(data.get("prompt_eval_count", 0)),
             int(data.get("eval_count", 0)),
@@ -178,6 +228,7 @@ class LLMClient:
         *,
         json_mode: bool = True,
         use_fallback: bool = True,
+        tools: list[dict[str, Any]] | None = None,
     ) -> LLMResult:
         attempts = [(agent.model, agent.extra)]
         if use_fallback and agent.fallback:
@@ -191,6 +242,7 @@ class LLMClient:
                 "max_tokens": agent.max_tokens,
                 "json_mode": json_mode,
                 "extra": extra,
+                "tools": tools,
             }
             cached = self._cache_get(request)
             if cached is not None:
@@ -198,25 +250,31 @@ class LLMClient:
             try:
                 provider, name = self._route(model_id)
                 start = time.perf_counter()
-                text, tokens_in, tokens_out = provider.complete(
+                completion = provider.complete(
                     name,
                     messages,
                     temperature=agent.temperature,
                     max_tokens=agent.max_tokens,
                     json_mode=json_mode,
                     extra=extra,
+                    tools=tools,
                 )
             except FALLBACK_ERRORS as error:
                 failures.append(f"{model_id}: {type(error).__name__}: {error}")
                 continue
             result = LLMResult(
-                text, model_id, tokens_in, tokens_out, round(time.perf_counter() - start, 3)
+                completion.text,
+                model_id,
+                completion.input_tokens,
+                completion.output_tokens,
+                round(time.perf_counter() - start, 3),
+                tool_calls=completion.tool_calls,
             )
             self._cache_put(request, result)
             return result
         raise LLMError("all models failed: " + " | ".join(failures))
 
-    def complete_json(
+    def complete_json[T: BaseModel](
         self,
         agent: AgentModel,
         messages: Messages,
@@ -239,18 +297,10 @@ class LLMClient:
             except LLMError as exc:
                 return None, calls, str(exc)
             calls.append(result)
-            try:
-                return schema.model_validate_json(extract_json(result.text)), calls, None
-            except (ValidationError, ValueError) as exc:
-                error = f"invalid output: {exc}"[:1500]
-                conversation += [
-                    {"role": "assistant", "content": result.text},
-                    {
-                        "role": "user",
-                        "content": f"Your reply was not valid. {error}\n"
-                        "Reply again with only the corrected JSON object.",
-                    },
-                ]
+            parsed, error = parse_json_reply(result.text, schema)
+            if parsed is not None:
+                return parsed, calls, None
+            conversation += [result.assistant_message(), repair_message(error)]
         return None, calls, error
 
     def _cache_path(self, request: dict[str, Any]) -> Path | None:
@@ -264,7 +314,8 @@ class LLMClient:
         if path is None or not path.exists():
             return None
         data = json.loads(path.read_text(encoding="utf-8"))
-        return LLMResult(**{**data, "cached": True})
+        calls = tuple(ToolCall(**call) for call in data.pop("tool_calls", []))
+        return LLMResult(**{**data, "cached": True, "tool_calls": calls})
 
     def _cache_put(self, request: dict[str, Any], result: LLMResult) -> None:
         path = self._cache_path(request)
@@ -286,3 +337,19 @@ def extract_json(text: str) -> str:
     if start < 0 or end < start:
         raise ValueError("no JSON object found in the reply")
     return text[start : end + 1]
+
+
+def parse_json_reply[T: BaseModel](text: str, schema: type[T]) -> tuple[T | None, str]:
+    """(parsed, "") on success, (None, error message) on failure."""
+    try:
+        return schema.model_validate_json(extract_json(text)), ""
+    except (ValidationError, ValueError) as exc:
+        return None, f"invalid output: {exc}"[:1500]
+
+
+def repair_message(error: str) -> dict[str, Any]:
+    return {
+        "role": "user",
+        "content": f"Your reply was not valid. {error}\n"
+        "Reply again with only the corrected JSON object.",
+    }

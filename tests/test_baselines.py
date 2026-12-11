@@ -4,7 +4,7 @@ from ci_triage.agents.base import CaseInput
 from ci_triage.agents.heuristic import guess_category, heuristic_pipeline
 from ci_triage.agents.single_call import build_messages, make_single_call_pipeline
 from ci_triage.config import AgentModel
-from ci_triage.llm import LLMClient, Messages
+from ci_triage.llm import Completion, LLMClient, Messages
 from ci_triage.reducer import reduce_log
 from ci_triage.schemas import FailureCategory
 
@@ -25,9 +25,9 @@ class ScriptedProvider:
         self.replies = list(replies)
         self.messages: list[Messages] = []
 
-    def complete(self, model: str, messages: Messages, **_: Any) -> tuple[str, int, int]:
+    def complete(self, model: str, messages: Messages, **_: Any) -> Completion:
         self.messages.append(messages)
-        return self.replies.pop(0), 500, 80
+        return Completion(self.replies.pop(0), 500, 80)
 
 
 def test_guess_category_rules() -> None:
