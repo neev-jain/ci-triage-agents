@@ -1,0 +1,26 @@
+{
+  "pipeline": "heuristic",
+  "max_lines": 200,
+  "cases": 5,
+  "valid_output_rate": 1,
+  "evidence_visible_rate": 0.6,
+  "hit_rate": 0,
+  "mean_precision": 0.0,
+  "mean_recall": 0.0,
+  "mean_f1": 0.0,
+  "unshown_citation_rate": 0.0,
+  "median_cited_lines": 1,
+  "median_tokens_in": 0,
+  "median_tokens_out": 0,
+  "total_tokens": 0,
+  "median_latency_s": 0.003,
+  "llm_calls": 0,
+  "cached_calls": 0,
+  "categories": {
+    "test": 3,
+    "unknown": 2
+  },
+  "labeled_cases": 0,
+  "category_accuracy": null,
+  "group_accuracy": null
+}

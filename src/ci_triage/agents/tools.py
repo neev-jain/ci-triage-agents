@@ -100,6 +100,11 @@ class LogTools:
             return f"Tool call failed ({type(exc).__name__}: {exc}). Check the arguments."
 
 
+def is_rejected_tool_call(error: str) -> bool:
+    """True if the API refused a tool call the model made up (Groq returns HTTP 400)."""
+    return "Tool call validation failed" in error or "tool_use_failed" in error
+
+
 def run_tool_agent[T: BaseModel](
     client: LLMClient,
     agent: AgentModel,
@@ -135,6 +140,12 @@ def run_tool_agent[T: BaseModel](
                 tools=TOOL_SPECS if tools_allowed else None,
             )
         except LLMError as exc:
+            if tools_allowed and is_rejected_tool_call(str(exc)):
+                # The model "called" a tool that doesn't exist (gpt-oss sometimes wraps its
+                # final answer in a made-up `json` tool) and the API refused it. Ask once
+                # more, without tools, for the plain JSON answer.
+                rounds = max_tool_rounds
+                continue
             return None, calls, str(exc)
         calls.append(result)
         conversation.append(result.assistant_message())

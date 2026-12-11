@@ -11,7 +11,7 @@ This is my portfolio project, and I must be able to explain every part of it in 
   Don't quiz me or stop for approval on routine steps. Work in clean, focused commits.
 - Explain decisions in writing: add a short note to `docs/decisions/` (problem, options, choice,
   why) for every design choice, and keep README claims backed by measured numbers.
-- Suggest commit messages; I run `git commit` and `git push` myself.
+- Claude may commit and push to `main` directly (clean, focused commits with clear messages).
 - Never put API keys in code, commits or output. Never use `git push --force`.
 
 ## Project: multi-agent CI failure triage

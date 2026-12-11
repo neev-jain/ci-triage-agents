@@ -4,7 +4,7 @@ from ci_triage.agents.base import CaseInput
 from ci_triage.agents.single_agent import make_single_agent_pipeline
 from ci_triage.agents.tools import LogTools, run_tool_agent
 from ci_triage.config import AgentModel
-from ci_triage.llm import Completion, LLMClient, Messages, ToolCall
+from ci_triage.llm import Completion, LLMClient, LLMError, Messages, ToolCall
 from ci_triage.reducer import reduce_log, select_relevant
 from ci_triage.schemas import Diagnosis
 
@@ -19,13 +19,16 @@ ANSWER = (
 
 
 class Scripted:
-    def __init__(self, *replies: Completion) -> None:
+    def __init__(self, *replies: Completion | Exception) -> None:
         self.replies = list(replies)
         self.requests: list[dict[str, Any]] = []
 
     def complete(self, model: str, messages: Messages, **kwargs: Any) -> Completion:
         self.requests.append({"messages": list(messages), **kwargs})
-        return self.replies.pop(0)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
 
 
 def tool(name: str, args: str, call_id: str = "c1") -> Completion:
@@ -91,6 +94,40 @@ def test_agent_is_forced_to_answer_when_tool_budget_runs_out() -> None:
     final = provider.requests[2]
     assert final["tools"] is None and final["json_mode"] is True
     assert "Tool budget used up" in final["messages"][-1]["content"]
+
+
+# What Groq returns when gpt-oss "calls" a tool that does not exist instead of answering
+REJECTED = LLMError(
+    "Error code: 400 - Tool call validation failed: attempted to call tool 'json' "
+    "which was not in request.tools"
+)
+
+
+def test_agent_answers_without_tools_after_a_rejected_tool_call() -> None:
+    provider = Scripted(REJECTED, Completion(ANSWER, 900, 60))
+    parsed, calls, error = run_tool_agent(
+        LLMClient({"groq": provider}), AgentModel(model="groq/m"), [], LogTools(LOG), Diagnosis
+    )
+    assert parsed is not None and error is None and len(calls) == 1
+    retry = provider.requests[1]
+    assert retry["tools"] is None and retry["json_mode"] is True
+    assert "Reply now with the JSON" in retry["messages"][-1]["content"]
+
+
+def test_rejected_tool_call_is_retried_only_once() -> None:
+    provider = Scripted(REJECTED, REJECTED)
+    parsed, _, error = run_tool_agent(
+        LLMClient({"groq": provider}), AgentModel(model="groq/m"), [], LogTools(LOG), Diagnosis
+    )
+    assert parsed is None and error is not None and "Tool call validation failed" in error
+
+
+def test_other_model_errors_are_not_retried() -> None:
+    provider = Scripted(LLMError("Error code: 401 - invalid api key"), Completion(ANSWER, 1, 1))
+    parsed, _, error = run_tool_agent(
+        LLMClient({"groq": provider}), AgentModel(model="groq/m"), [], LogTools(LOG), Diagnosis
+    )
+    assert parsed is None and error is not None and len(provider.requests) == 1
 
 
 def test_agent_gets_one_repair_then_gives_up() -> None:
