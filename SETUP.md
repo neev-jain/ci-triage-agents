@@ -35,7 +35,7 @@ nvidia-smi   # should show "NVIDIA GeForce GTX 1650" with 4096MiB
 ```bash
 sudo apt install -y zstd     # the Ollama installer needs it
 curl -fsSL https://ollama.com/install.sh | sh
-ollama pull qwen3:1.7b          # supervisor + reporter
+ollama pull qwen3:1.7b          # the supervisor's model
 ollama run qwen3:1.7b --think=false --verbose "Reply with one word: ready"
 ollama ps                       # PROCESSOR must say 100% GPU
 ```
@@ -58,10 +58,10 @@ uv replaces pip, venv and pyenv: one tool, a lock file, and fast installs.
 
 ```bash
 mkdir -p ~/projects && cd ~/projects
-# unzip the scaffold here, then:
+git clone https://github.com/neev-jain/ci-triage-agents.git
 cd ci-triage-agents
 uv sync                 # creates .venv from uv.lock
-uv run pytest           # 16 tests should pass
+uv run pytest           # all tests should pass
 ```
 
 Keep `uv.lock` committed: CI installs from it, so local and CI use identical versions.
@@ -72,7 +72,6 @@ Keep `uv.lock` committed: CI installs from it, so local and CI use identical ver
 |---|---|---|
 | Groq | console.groq.com → API Keys | `GROQ_API_KEY` |
 | Gemini (fallback) | aistudio.google.com → Get API key | `GEMINI_API_KEY` |
-| Langfuse (step 4) | cloud.langfuse.com → new project → API keys | `LANGFUSE_*` |
 
 ```bash
 cp .env.example .env

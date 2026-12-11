@@ -98,7 +98,6 @@ CHECKS: list[tuple[str, Callable[[], tuple[str, str]]]] = [
     ("ollama", check_ollama),
     ("groq", check_groq),
     ("gemini", lambda: check_optional("GEMINI_API_KEY", "fallback model, optional")),
-    ("langfuse", lambda: check_optional("LANGFUSE_PUBLIC_KEY", "tracing, needed from step 4")),
 ]
 
 

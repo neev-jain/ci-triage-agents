@@ -3,39 +3,32 @@
 ## Who I am and why this project exists
 
 I'm a fresher applying for AI engineer roles (I work in test and tools development at NVIDIA).
-This is my portfolio project. **I must be able to explain every line and every decision in an
-interview**, so understanding matters more than speed.
+This is my portfolio project, and I must be able to explain every part of it in interviews.
 
 ## How to work with me
 
-- **Teach, don't just do.** Before changing code, explain in simple terms what you'll change and
-  why, then wait for my go-ahead. I'm new to testing, CI/CD and agents: avoid jargon, or define it.
-- **Small steps.** One function or one idea at a time. Never write a whole feature in one go.
-- **Let me type sometimes.** For small, important pieces, describe what to write and let me write
-  it, then review it.
-- **Make me run things.** Show me the command and tell me what output to expect; explain any
-  output that differs.
-- **Quiz me.** After each finished piece, ask me 1-2 interview-style questions about it
-  ("why did you do X instead of Y?") and correct my answers.
-- **Record decisions.** When we make a design choice, add a short note to `docs/decisions/`
-  (problem, options considered, what we chose, why).
-- **I make the commits.** Suggest the commit message; I run `git commit` and `git push` myself.
-- Never put my API keys in code, commits or output. Never use `git push --force`.
+- I want the project finished to an industry standard first; explanations come afterwards.
+  Don't quiz me or stop for approval on routine steps. Work in clean, focused commits.
+- Explain decisions in writing: add a short note to `docs/decisions/` (problem, options, choice,
+  why) for every design choice, and keep README claims backed by measured numbers.
+- Suggest commit messages; I run `git commit` and `git push` myself.
+- Never put API keys in code, commits or output. Never use `git push --force`.
 
 ## Project: multi-agent CI failure triage
 
-Given a failed CI log, classify the failure, find the root cause and cite the exact log lines
-as evidence. Architecture: log reducer (plain Python) -> supervisor (local small model) ->
-test / build / infra specialists (Groq cloud model) -> evidence verifier (code + LLM, max 2
-retries, then human review) -> reporter (local model). Model per agent lives in
-`config/models.yaml`.
+Given a failed CI log, classify the failure, explain the root cause and cite the exact log lines.
+Pipeline: log reducer (Python) -> supervisor (local qwen3:1.7b, keyword fallback) -> test /
+build / infra specialists in parallel (Groq gpt-oss-120b + search_log/read_lines tools) ->
+verifier (code checks, then LLM judge on cited lines only; up to 3 rounds) -> reporter (Python;
+unverified -> human review). Built with LangGraph in `src/ci_triage/agents/multi_agent.py`.
+Model per agent: `config/models.yaml`. Any pipeline by name: `src/ci_triage/factory.py`.
 
 ## Machine
 
 Windows laptop, project inside Ubuntu (WSL2) at `~/projects/ci-triage-agents`.
 GTX 1650 (4 GB VRAM), 16 GB RAM, WSL capped at 10 GB. Local model: `qwen3:1.7b` via Ollama
-(fits 100% on GPU; `qwen3.5:2b` and `phi4-mini` spilled onto the CPU). Use `--think=false` /
-`think: false` for qwen3: it otherwise thinks for minutes.
+(fits 100% on GPU; `qwen3.5:2b` and `phi4-mini` spilled onto the CPU). Thinking must be off
+(`think: false`), otherwise qwen3 deliberates for minutes.
 
 ## Commands
 
@@ -44,37 +37,38 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 uv run --env-file .env python scripts/check_env.py      # environment check
 uv run python scripts/prepare_data.py                   # rebuild data/processed/cases.jsonl
 uv run python scripts/measure_reducer.py                # reducer evaluation
-uv run --env-file .env python scripts/run_eval.py --pipelines heuristic single_call --limit 20
+uv run python scripts/label_categories.py --split eval --limit 30
+uv run --env-file .env python scripts/run_eval.py --split eval --limit 30 \
+    --pipelines heuristic single_call single_agent multi_agent_noverify multi_agent
+uv run --env-file .env ci-triage diagnose job.log       # CLI
+uv run --group demo --env-file .env streamlit run demo/app.py
 ```
 
-## Progress (6 steps)
+## Status
 
-1. **Done** - setup: uv, src layout, Pydantic schemas, config, pre-commit, GitHub Actions.
-2. **Done** - LogChunks loader + log reducer. 788/797 labeled chunks located (779 exact, 9
-   fuzzy; 9 not found, excluded). Split by repository: 20 dev / 60 eval repos (200 / 588 cases).
-   Reducer at a 200-line budget vs "last 200 lines": evidence kept 75.2% vs 70.9%, cases with
-   some evidence 81.7% vs 73.4%, median tokens 2,638 vs 4,154.
-3. **In progress** - baselines and evaluation. Done: LLM client (`llm.py`: Groq/Gemini via the
-   openai SDK, Ollama native with think off, disk cache, fallback, JSON repair retry);
-   keyword heuristic and single-call baselines (`agents/`); metrics and runner (`eval/`);
-   `scripts/run_eval.py`. Next: run single_call on 20 dev cases, then a single agent with
-   tools, then a hand-labeled sample for category accuracy.
-4. Multi-agent graph in LangGraph, LLM response cache, Langfuse tracing.
-5. Verifier loop + human review; re-run evaluation and compare with baselines.
-6. Polish: README results, small demo app, Docker.
+All six steps are built: setup, data + reducer, baselines + evaluation, multi-agent graph,
+verifier loop + human review, CLI + demo + Docker. 107 tests, 98% coverage.
+
+Remaining: run the evaluation on real data (label ~30 eval cases, then run all pipelines on the
+same cases) and fill the README results table with the measured numbers.
+
+Reducer (measured, 788 cases, 200-line budget): evidence kept 75.2% vs 70.9% for "last 200
+lines", cases with some evidence 81.7% vs 73.4%, median tokens 2,638 vs 4,154.
 
 ## Things learned the hard way (keep in mind)
 
 - Design decisions are recorded in `docs/decisions/`; read them before changing related code.
-
 - Read logs as bytes (`read_log_file`), not `Path.read_text`: text mode turns `\r` into line
   breaks and shifts line numbers.
 - LogChunks labels contain colour-code leftovers like `[m[37m` (XML can't store `\x1b`);
   matching strips them from both sides.
-- LogChunks has no failure-TYPE labels: its "category" describes how the chunk looks. Category
-  accuracy will need a hand-labeled sample (LLM suggests, I confirm).
+- LogChunks has no failure-TYPE labels: its "category" describes how the chunk looks. Type
+  accuracy uses our own labels in `data/labels/categories.jsonl`.
 - Groq's API is behind Cloudflare: Python's default `Python-urllib` user agent gets HTTP 403.
-- Groq free tier: ~8,000 tokens/minute and 1,000 requests/day for large models. Cache every LLM
-  response to disk; develop on the dev split, run the eval split rarely.
+- Groq free tier: ~8,000 tokens/minute and ~200,000 tokens/day for large models. Every LLM reply
+  is cached on disk, so interrupted evaluations resume for free; use `--model` to switch every
+  pipeline to another model if the daily budget runs out.
+- The openai SDK now uses its own httpx fork (`httpx2`); our providers accept any httpx-style
+  client, which is how tests inject fake HTTP transports.
 - A similar public project exists (`D-Harshith/build-failure-triage-agent`, single agent): its
   agent tied the tail baseline on unseen repos. That's the bar to beat.

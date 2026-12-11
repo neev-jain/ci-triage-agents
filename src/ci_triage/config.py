@@ -22,9 +22,6 @@ class Settings(BaseModel):
     ollama_base_url: str = "http://localhost:11434"
     groq_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
-    langfuse_public_key: str | None = None
-    langfuse_secret_key: SecretStr | None = None
-    langfuse_host: str = "https://cloud.langfuse.com"
     max_verifier_retries: int = Field(default=2, ge=0, le=5)
     cache_dir: Path = PROJECT_ROOT / ".cache" / "llm"
 
