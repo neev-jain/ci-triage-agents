@@ -78,8 +78,9 @@ How to read it:
   budget (about 20k tokens per case across all pipelines); the reply cache makes it resumable.
 - **The reducer view caps scores.** In 4 of the 10 cases the labeled lines were not in the
   reducer's 200-line view (visible = 60%); every LLM pipeline scored a hit on 6 of 10.
-- **Specialists help evidence quality a little** (F1 0.45 vs 0.43 for the single agent, mostly
-  from recall: 0.49 vs 0.45), at similar token cost.
+- **Specialists vs single agent: no measurable difference yet.** F1 0.45 vs 0.43 is about one
+  case's worth on 10 cases, and the specialists were not really compared: every case went to
+  the build specialist.
 - **The verifier changed nothing here.** It accepted every first answer (10 judge calls, 0
   rejections), so the full system scored the same as "verifier off" while costing ~10% more
   tokens. No pipeline made up citations on these cases, so there was nothing to catch.
