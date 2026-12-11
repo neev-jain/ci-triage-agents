@@ -4,7 +4,7 @@ A multi-agent system that triages failed CI runs. Given a build log, it classifi
 identifies the root cause, and cites the exact log lines that prove it. A verifier agent rejects
 any claim whose evidence doesn't hold up.
 
-> Status: step 2 of 6 (data and log reducer). Results and a demo will appear here as the build progresses.
+> Status: step 3 of 6 (baselines and evaluation). Results and a demo will appear here as the build progresses.
 
 ## Architecture
 
@@ -30,15 +30,19 @@ evidence precision and recall, category accuracy, tokens and latency.
 
 ## Results
 
-| Setup | Category accuracy | Evidence F1 | Tokens / run | Latency / run |
-|---|---|---|---|---|
-| Single LLM call | | | | |
-| Single agent + tools | | | | |
-| Multi-agent (this) | | | | |
+Evidence found in unseen repositories (`scripts/run_eval.py`, metrics in
+[docs/decisions/003](docs/decisions/003-how-evidence-is-scored.md)):
+
+| Setup | LLM calls / run | Hit rate | Evidence F1 | Made-up citations | Tokens / run | Latency / run |
+|---|---|---|---|---|---|---|
+| Keyword heuristic (no LLM) | 0 | | | | 0 | |
+| Single LLM call | 1 | | | | | |
+| Single agent + tools | | | | | | |
+| Multi-agent (this) | | | | | | |
 
 ## Stack
 
-LangGraph · LiteLLM · Ollama (local models on a 4 GB GPU) · Groq free tier · Langfuse · Chroma ·
+LangGraph · openai SDK (Groq, Gemini) · Ollama (local models on a 4 GB GPU) · Groq free tier · Langfuse · Chroma ·
 pytest · GitHub Actions. Total running cost: $0.
 
 ## Quick start
@@ -74,6 +78,17 @@ Measured on LogChunks (`scripts/measure_reducer.py`, budget 200 lines):
 | Reduce only | | | | |
 | Reduce + select | | | | |
 | Last 200 lines (baseline) | | | | |
+
+## Evaluation
+
+```bash
+# keyword baseline and one LLM call, on 20 dev cases spread across repositories
+uv run --env-file .env python scripts/run_eval.py --pipelines heuristic single_call --limit 20
+```
+
+Each run saves every prediction and a summary under `results/runs/`. LLM replies are cached in
+`.cache/llm/`, so rerunning the same sample costs no tokens. Fallback models are off during
+evaluation so a run never mixes two models ([decision 002](docs/decisions/002-no-fallback-during-evaluation.md)).
 
 ## Data
 

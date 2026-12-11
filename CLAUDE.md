@@ -44,6 +44,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 uv run --env-file .env python scripts/check_env.py      # environment check
 uv run python scripts/prepare_data.py                   # rebuild data/processed/cases.jsonl
 uv run python scripts/measure_reducer.py                # reducer evaluation
+uv run --env-file .env python scripts/run_eval.py --pipelines heuristic single_call --limit 20
 ```
 
 ## Progress (6 steps)
@@ -53,13 +54,18 @@ uv run python scripts/measure_reducer.py                # reducer evaluation
    fuzzy; 9 not found, excluded). Split by repository: 20 dev / 60 eval repos (200 / 588 cases).
    Reducer at a 200-line budget vs "last 200 lines": evidence kept 75.2% vs 70.9%, cases with
    some evidence 81.7% vs 73.4%, median tokens 2,638 vs 4,154.
-3. **Next** - baselines and evaluation: single LLM call and single agent with tools; scoring
-   script (evidence precision/recall against `cases.jsonl`, tokens, latency).
+3. **In progress** - baselines and evaluation. Done: LLM client (`llm.py`: Groq/Gemini via the
+   openai SDK, Ollama native with think off, disk cache, fallback, JSON repair retry);
+   keyword heuristic and single-call baselines (`agents/`); metrics and runner (`eval/`);
+   `scripts/run_eval.py`. Next: run single_call on 20 dev cases, then a single agent with
+   tools, then a hand-labeled sample for category accuracy.
 4. Multi-agent graph in LangGraph, LLM response cache, Langfuse tracing.
 5. Verifier loop + human review; re-run evaluation and compare with baselines.
 6. Polish: README results, small demo app, Docker.
 
 ## Things learned the hard way (keep in mind)
+
+- Design decisions are recorded in `docs/decisions/`; read them before changing related code.
 
 - Read logs as bytes (`read_log_file`), not `Path.read_text`: text mode turns `\r` into line
   breaks and shifts line numbers.

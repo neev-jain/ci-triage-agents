@@ -85,6 +85,14 @@ class ReducedLog:
     def char_count(self) -> int:
         return len(self.render())
 
+    def hidden_original_lines(self) -> set[int]:
+        """Original line numbers behind a synthetic marker ("... N lines omitted ...")."""
+        hidden: set[int] = set()
+        for line in self.lines:
+            if line.synthetic:
+                hidden.update(range(line.orig_start, line.orig_end + 1))
+        return hidden
+
     def covered_original_lines(self) -> set[int]:
         """Original line numbers still visible (through a real, non-synthetic line)."""
         covered: set[int] = set()

@@ -47,6 +47,9 @@ class AgentModel(BaseModel):
     fallback: str | None = None
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1024, gt=0)
+    # Provider-specific request options for the primary model only, e.g. Groq's
+    # reasoning_effort. Not sent to the fallback, which may not support them.
+    extra: dict[str, Any] = Field(default_factory=dict)
 
     @property
     def is_local(self) -> bool:

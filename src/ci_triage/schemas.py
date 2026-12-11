@@ -65,6 +65,37 @@ class Hypothesis(BaseModel):
         return self
 
 
+class Diagnosis(BaseModel):
+    """What a model returns when asked to diagnose a whole log (baselines, final answers)."""
+
+    category: FailureCategory
+    root_cause: str = Field(min_length=1, max_length=1000)
+    evidence: list[EvidenceSpan] = Field(max_length=10)
+    confidence: float = Field(ge=0.0, le=1.0)
+    suggested_fix: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def _require_evidence(self) -> Diagnosis:
+        if self.category is not FailureCategory.UNKNOWN and not self.evidence:
+            raise ValueError("a diagnosis must cite at least one evidence span")
+        return self
+
+    def to_report(self, run_id: str, *, verifier_attempts: int = 0) -> TriageReport:
+        uncertain = (
+            self.category is FailureCategory.UNKNOWN or self.confidence < HUMAN_REVIEW_THRESHOLD
+        )
+        return TriageReport(
+            run_id=run_id,
+            category=self.category,
+            root_cause=self.root_cause,
+            evidence=self.evidence,
+            confidence=self.confidence,
+            suggested_fix=self.suggested_fix,
+            needs_human_review=uncertain,
+            verifier_attempts=verifier_attempts,
+        )
+
+
 class TriageReport(BaseModel):
     """Final output of the pipeline for one failed CI run."""
 

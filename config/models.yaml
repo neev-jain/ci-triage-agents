@@ -1,5 +1,6 @@
-# Which model each agent uses. Model strings use LiteLLM's "provider/model" format,
-# so switching providers is a config change, not a code change.
+# Which model each agent uses. Model strings are "provider/model": groq/..., gemini/...,
+# ollama_chat/... (see src/ci_triage/llm.py). Switching models is a config change, not code.
+# `extra` holds provider-specific options for the primary model only.
 # Free-tier model names change: check console.groq.com and aistudio.google.com
 # if a call fails with "model not found".
 
@@ -8,6 +9,13 @@ defaults:
   max_tokens: 1024
 
 agents:
+  baseline_single_call:   # step 3 baseline: one call reads the whole reduced log
+    model: groq/openai/gpt-oss-120b
+    fallback: gemini/gemini-2.5-flash
+    max_tokens: 2048      # gpt-oss reasons before answering; reasoning counts as output
+    extra:
+      reasoning_effort: low
+
   supervisor:          # short input, short label output -> small local model
     model: ollama_chat/qwen3:1.7b
     max_tokens: 256
