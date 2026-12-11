@@ -100,7 +100,7 @@ Measured on all 788 located LogChunks cases (`scripts/measure_reducer.py`, budge
 | View | Size vs raw log | Median tokens | p90 tokens | Evidence lines kept | Cases with any evidence |
 |---|---|---|---|---|---|
 | Cleaning only | 65% | 11,856 | 92,876 | 99.3% | 100% |
-| **Cleaning + selection** | **10%** | **2,638** | **4,981** | **75.2%** | **81.7%** |
+| **Cleaning + selection** | **10%** | **2,640** | **4,989** | **75.2%** | **81.7%** |
 | Last 200 raw lines (baseline) | 17% | 4,154 | 9,150 | 70.9% | 73.4% |
 
 Selection keeps more of the evidence than the naive "last 200 lines" approach, using 36% fewer

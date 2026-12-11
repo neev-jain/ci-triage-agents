@@ -20,6 +20,7 @@ against human labels.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 ANSI_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
@@ -59,6 +60,9 @@ class LogLine:
     orig_end: int
     repeat: int = 1  # exact duplicates folded into this line
     synthetic: bool = False  # a marker we inserted, e.g. "... 40 similar lines ..."
+    # For an "omitted" marker: original line numbers of the error-looking (STRONG_HINTS)
+    # lines it hides. The marker text gives the count; the verifier uses the line numbers.
+    hidden_errors: tuple[int, ...] = ()
 
     def render(self) -> str:
         where = (
@@ -92,6 +96,10 @@ class ReducedLog:
             if line.synthetic:
                 hidden.update(range(line.orig_start, line.orig_end + 1))
         return hidden
+
+    def hidden_error_lines(self) -> list[int]:
+        """Original line numbers of error-looking lines hidden by "omitted" markers."""
+        return sorted(n for line in self.lines for n in line.hidden_errors)
 
     def covered_original_lines(self) -> set[int]:
         """Original line numbers still visible (through a real, non-synthetic line)."""
@@ -204,7 +212,8 @@ def select_relevant(
       3. the first `head` lines (job and language info)
       4. windows around weak hints (warnings, deprecations), latest first
     A window that doesn't fit is skipped, so later, smaller windows can still fit.
-    Gaps are marked with a synthetic "... N lines omitted ..." line.
+    Gaps are marked with a synthetic "... N lines omitted ..." line, which also says how many
+    error-looking lines it hides: a window that didn't fit may hold the real cause.
     """
     n = len(log.lines)
     if n <= max_lines:
@@ -235,13 +244,13 @@ def select_relevant(
     previous: int | None = None
     for i in sorted(keep):
         if previous is not None and i > previous + 1:
-            selected.append(_omitted(log.lines[previous + 1], log.lines[i - 1]))
+            selected.append(_omitted(log.lines[previous + 1 : i]))
         elif previous is None and i > 0:
-            selected.append(_omitted(log.lines[0], log.lines[i - 1]))
+            selected.append(_omitted(log.lines[:i]))
         selected.append(log.lines[i])
         previous = i
     if previous is not None and previous < n - 1:
-        selected.append(_omitted(log.lines[previous + 1], log.lines[-1]))
+        selected.append(_omitted(log.lines[previous + 1 :]))
 
     return ReducedLog(
         lines=tuple(selected),
@@ -256,8 +265,18 @@ def select_relevant(
     )
 
 
-def _omitted(first: LogLine, last: LogLine) -> LogLine:
+def _omitted(hidden: Sequence[LogLine]) -> LogLine:
+    """A marker standing for `hidden` lines, counting the error-looking ones among them."""
+    first, last = hidden[0], hidden[-1]
     count = last.orig_end - first.orig_start + 1
+    errors = tuple(
+        line.orig_start for line in hidden if not line.synthetic and STRONG_HINTS.search(line.text)
+    )
+    inside = f" ({len(errors)} error-looking lines inside)" if errors else ""
     return LogLine(
-        f"... {count} lines omitted ...", first.orig_start, last.orig_end, synthetic=True
+        f"... {count} lines omitted{inside} ...",
+        first.orig_start,
+        last.orig_end,
+        synthetic=True,
+        hidden_errors=errors,
     )

@@ -61,7 +61,7 @@ Remaining: label eval cases for type accuracy (`scripts/label_categories.py`, Ne
 extend the run to 30 cases over the next days (cache resumes it); fix supervisor routing.
 
 Reducer (measured, 788 cases, 200-line budget): evidence kept 75.2% vs 70.9% for "last 200
-lines", cases with some evidence 81.7% vs 73.4%, median tokens 2,638 vs 4,154.
+lines", cases with some evidence 81.7% vs 73.4%, median tokens 2,640 vs 4,154.
 
 ## Things learned the hard way (keep in mind)
 

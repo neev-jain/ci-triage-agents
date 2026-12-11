@@ -9,8 +9,8 @@
   },
   "select": {
     "median_size_vs_original": 0.1032,
-    "median_tokens": 2638.0,
-    "p90_tokens": 4981,
+    "median_tokens": 2639.5,
+    "p90_tokens": 4989,
     "mean_evidence_recall": 0.7521,
     "all_evidence_kept": 0.6751,
     "any_evidence_kept": 0.8173

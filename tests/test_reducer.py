@@ -106,3 +106,27 @@ def test_strong_errors_beat_harmless_warnings_for_budget() -> None:
     lines[300] = "Traceback (most recent call last):"
     log = select_relevant(reduce_log("\n".join(lines)), max_lines=120)
     assert 301 in log.covered_original_lines()
+
+
+def _unique_lines(count: int) -> list[str]:
+    # Letters, not numbers: lines that differ only in numbers would be folded as "similar"
+    return [f"compiling unit {chr(97 + i % 26)}{chr(97 + i // 26 % 26)}" for i in range(count)]
+
+
+def test_omitted_marker_counts_the_error_lines_it_hides() -> None:
+    lines = _unique_lines(600)
+    lines[99] = "error: cannot open shared object file"  # original line 100
+    lines[299] = "FAILED to connect to registry"  # original line 300
+    # Budget only fits the tail and the head, so both error windows are left out
+    log = select_relevant(reduce_log("\n".join(lines)), max_lines=50, tail=40)
+    assert 100 not in log.covered_original_lines()
+    assert log.hidden_error_lines() == [100, 300]
+    marker = next(line for line in log.lines if line.synthetic and line.hidden_errors)
+    assert "(2 error-looking lines inside)" in marker.text
+
+
+def test_omitted_marker_without_errors_keeps_the_plain_text() -> None:
+    log = select_relevant(reduce_log("\n".join(_unique_lines(600))), max_lines=50)
+    markers = [line for line in log.lines if line.synthetic]
+    assert markers and all(line.text.endswith("lines omitted ...") for line in markers)
+    assert log.hidden_error_lines() == []

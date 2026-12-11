@@ -8,7 +8,9 @@ LOG_FORMAT = """\
 The log has been shortened. Every line starts with its ORIGINAL line number followed by a \
 colon, for example "412: error: missing semicolon". A range like "40-90:" means one line that \
 stands for several original lines. Lines saying "... N lines omitted ..." or \
-"... N similar lines ..." mark removed text: never cite them."""
+"... N similar lines ..." mark removed text: never cite them. An omitted marker may add \
+"(K error-looking lines inside)": the removed text contains error messages you have not seen, \
+and the first error in a log is often the real cause while later ones are symptoms."""
 
 CATEGORIES = """\
 Categories:
@@ -41,8 +43,11 @@ TOOLS_HELP = """\
 You can call tools to look beyond the shortened log:
 - search_log(pattern): find lines in the FULL original log matching a regular expression
 - read_lines(start, end): read original lines start..end (at most 40 per call)
-Use them when the shortened log hides something you need. When you are done, reply with the \
-JSON object."""
+Use them when the shortened log hides something you need. Before you conclude, if an omitted \
+section that comes BEFORE the lines you plan to cite contains error-looking lines, read it \
+(search_log for "error|fail" or read_lines on that range): a test summary or "exited with 1" \
+at the end is usually a symptom of an earlier error. When you are done, reply with the JSON \
+object."""
 
 
 def user_message(language: str, original_line_count: int, rendered_log: str) -> str:
