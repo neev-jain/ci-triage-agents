@@ -22,7 +22,7 @@
     "build": 2,
     "infra": 1
   },
-  "labeled_cases": 0,
-  "category_accuracy": null,
-  "group_accuracy": null
+  "labeled_cases": 10,
+  "category_accuracy": 0.4,
+  "group_accuracy": 0.4
 }

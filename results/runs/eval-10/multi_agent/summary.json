@@ -15,14 +15,14 @@
   "total_tokens": 73588,
   "median_latency_s": 41.627,
   "llm_calls": 33,
-  "cached_calls": 28,
+  "cached_calls": 33,
   "categories": {
     "test": 6,
     "build": 2,
     "infra": 1,
     "config": 1
   },
-  "labeled_cases": 0,
-  "category_accuracy": null,
-  "group_accuracy": null
+  "labeled_cases": 10,
+  "category_accuracy": 0.3,
+  "group_accuracy": 0.3
 }

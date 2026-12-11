@@ -5,24 +5,24 @@
   "valid_output_rate": 1,
   "evidence_visible_rate": 0.6,
   "hit_rate": 0.6,
-  "mean_precision": 0.4933,
+  "mean_precision": 0.46,
   "mean_recall": 0.4453,
-  "mean_f1": 0.434,
+  "mean_f1": 0.4098,
   "unshown_citation_rate": 0.0,
-  "median_cited_lines": 5.5,
+  "median_cited_lines": 6.5,
   "median_tokens_in": 5279.0,
   "median_tokens_out": 199.0,
-  "total_tokens": 71883,
+  "total_tokens": 71954,
   "median_latency_s": 40.871,
   "llm_calls": 16,
-  "cached_calls": 7,
+  "cached_calls": 15,
   "categories": {
     "test": 7,
     "build": 1,
     "infra": 1,
     "unknown": 1
   },
-  "labeled_cases": 0,
-  "category_accuracy": null,
-  "group_accuracy": null
+  "labeled_cases": 10,
+  "category_accuracy": 0.3,
+  "group_accuracy": 0.3
 }
