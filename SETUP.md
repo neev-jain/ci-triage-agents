@@ -36,7 +36,6 @@ nvidia-smi   # should show "NVIDIA GeForce GTX 1650" with 4096MiB
 sudo apt install -y zstd     # the Ollama installer needs it
 curl -fsSL https://ollama.com/install.sh | sh
 ollama pull qwen3:1.7b          # supervisor + reporter
-ollama pull nomic-embed-text    # embeddings for past-failure search
 ollama run qwen3:1.7b --think=false --verbose "Reply with one word: ready"
 ollama ps                       # PROCESSOR must say 100% GPU
 ```

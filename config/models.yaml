@@ -9,43 +9,53 @@ defaults:
   max_tokens: 1024
 
 agents:
-  baseline_single_call:   # step 3 baseline: one call reads the whole reduced log
+  # --- baselines (step 3) ---
+  baseline_single_call:   # one call reads the whole reduced log
     model: groq/openai/gpt-oss-120b
     fallback: gemini/gemini-2.5-flash
     max_tokens: 2048      # gpt-oss reasons before answering; reasoning counts as output
     extra:
       reasoning_effort: low
 
-  baseline_single_agent:  # step 3 baseline: one agent with search/read tools
+  baseline_single_agent:  # one agent with search/read tools
     model: groq/openai/gpt-oss-120b
     fallback: gemini/gemini-2.5-flash
     max_tokens: 2048
     extra:
       reasoning_effort: low
 
-  supervisor:          # short input, short label output -> small local model
+  # --- multi-agent system (steps 4-5) ---
+  supervisor:             # short input, short routing decision -> small local model
     model: ollama_chat/qwen3:1.7b
     max_tokens: 256
 
-  test_analyst:        # reasoning over log excerpts -> large free cloud model
+  test_analyst:           # reasoning over log excerpts, with tools -> large cloud model
     model: groq/openai/gpt-oss-120b
     fallback: gemini/gemini-2.5-flash
+    max_tokens: 2048
+    extra:
+      reasoning_effort: low
 
   build_analyst:
     model: groq/openai/gpt-oss-120b
     fallback: gemini/gemini-2.5-flash
+    max_tokens: 2048
+    extra:
+      reasoning_effort: low
 
   infra_analyst:
     model: groq/openai/gpt-oss-120b
     fallback: gemini/gemini-2.5-flash
+    max_tokens: 2048
+    extra:
+      reasoning_effort: low
 
-  verifier:            # plain code checks cited lines exist; the LLM judges support
+  verifier:               # code checks citations first; the LLM judges whether they support the claim
     model: groq/openai/gpt-oss-120b
     fallback: gemini/gemini-2.5-flash
-    max_tokens: 512
+    max_tokens: 1024
+    extra:
+      reasoning_effort: low
 
-  reporter:            # mostly formatting into the TriageReport schema
-    model: ollama_chat/qwen3:1.7b
-
-embeddings:
-  model: ollama/nomic-embed-text
+# The reporter is plain code (agents/multi_agent.py): formatting a verified result into a
+# TriageReport needs no model, and every model call removed is one less thing that can fail.

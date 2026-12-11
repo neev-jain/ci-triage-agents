@@ -17,6 +17,7 @@ import sys
 
 from ci_triage.agents.base import Pipeline
 from ci_triage.agents.heuristic import heuristic_pipeline
+from ci_triage.agents.multi_agent import make_multi_agent_pipeline
 from ci_triage.agents.single_agent import make_single_agent_pipeline
 from ci_triage.agents.single_call import make_single_call_pipeline
 from ci_triage.config import PROJECT_ROOT, AgentModel, Settings, load_model_routing
@@ -25,7 +26,10 @@ from ci_triage.eval.runner import run_pipeline, sample_cases
 from ci_triage.llm import LLMClient
 
 CASES_PATH = PROJECT_ROOT / "data" / "processed" / "cases.jsonl"
-PIPELINES = ("heuristic", "single_call", "single_agent")
+# multi_agent_noverify is an ablation: the same system with the verifier switched off, to
+# measure what verification itself contributes.
+PIPELINES = ("heuristic", "single_call", "single_agent", "multi_agent", "multi_agent_noverify")
+MULTI_AGENT_ROLES = ("supervisor", "test_analyst", "build_analyst", "infra_analyst", "verifier")
 
 
 def build_pipeline(name: str, args: argparse.Namespace) -> Pipeline:
@@ -51,6 +55,16 @@ def build_pipeline(name: str, args: argparse.Namespace) -> Pipeline:
             max_tool_rounds=args.tool_rounds,
             use_fallback=args.allow_fallback,
         )
+    if name in ("multi_agent", "multi_agent_noverify"):
+        settings = Settings.from_env()
+        return make_multi_agent_pipeline(
+            client,
+            {role: agent(role) for role in MULTI_AGENT_ROLES},
+            verify=name == "multi_agent",
+            max_attempts=1 + settings.max_verifier_retries,
+            max_tool_rounds=args.tool_rounds,
+            use_fallback=args.allow_fallback,
+        )
     raise ValueError(f"unknown pipeline {name!r}")
 
 
@@ -63,7 +77,7 @@ def main() -> int:
     parser.add_argument(
         "--model", help="use this cloud model for every LLM pipeline, e.g. groq/openai/gpt-oss-20b"
     )
-    parser.add_argument("--tool-rounds", type=int, default=3, help="max tool rounds per agent")
+    parser.add_argument("--tool-rounds", type=int, default=2, help="max tool rounds per agent")
     parser.add_argument("--allow-fallback", action="store_true")
     parser.add_argument("--no-cache", action="store_true")
     args = parser.parse_args()
@@ -109,12 +123,12 @@ def main() -> int:
         ("tok out", "median_tokens_out", "{:.0f}"),
         ("sec", "median_latency_s", "{:.1f}"),
     ]
-    header = f"{'pipeline':<13}" + "".join(f"{title:>9}" for title, _, _ in columns)
+    header = f"{'pipeline':<21}" + "".join(f"{title:>9}" for title, _, _ in columns)
     print(header)
     print("-" * len(header))
     for s in summaries:
         cells = "".join(f"{fmt.format(s[key]):>9}" for _, key, fmt in columns)
-        print(f"{s['pipeline']!s:<13}{cells}")
+        print(f"{s['pipeline']!s:<21}{cells}")
     print(
         "\nvisible = labeled lines were in what the pipeline saw (the ceiling for every row)"
         "\nunshown = share of cited lines the pipeline was never shown (made-up citations)"

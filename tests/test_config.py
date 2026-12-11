@@ -43,7 +43,8 @@ def test_routing_file_covers_every_agent() -> None:
         "build_analyst",
         "infra_analyst",
         "verifier",
-        "reporter",
+        "baseline_single_call",
+        "baseline_single_agent",
     }
     assert expected <= routing.agents.keys()
 
@@ -51,7 +52,9 @@ def test_routing_file_covers_every_agent() -> None:
 def test_routing_applies_defaults_and_overrides() -> None:
     routing = load_model_routing()
     assert routing.for_agent("supervisor").max_tokens == 256  # overridden
-    assert routing.for_agent("test_analyst").max_tokens == 1024  # from defaults
+    assert routing.for_agent("test_analyst").max_tokens == 2048  # overridden
+    assert routing.for_agent("test_analyst").temperature == 0.0  # from defaults
+    assert routing.for_agent("test_analyst").extra == {"reasoning_effort": "low"}
     assert routing.for_agent("supervisor").is_local
     assert not routing.for_agent("test_analyst").is_local
 
@@ -62,4 +65,4 @@ def test_unknown_agent_gives_helpful_error() -> None:
 
 
 def test_local_models_to_pull() -> None:
-    assert load_model_routing().local_ollama_models() == {"qwen3:1.7b", "nomic-embed-text"}
+    assert load_model_routing().local_ollama_models() == {"qwen3:1.7b"}

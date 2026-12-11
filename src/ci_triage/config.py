@@ -58,7 +58,6 @@ class AgentModel(BaseModel):
 
 class ModelRouting(BaseModel):
     agents: dict[str, AgentModel]
-    embeddings_model: str
 
     def for_agent(self, name: str) -> AgentModel:
         try:
@@ -69,7 +68,7 @@ class ModelRouting(BaseModel):
 
     def local_ollama_models(self) -> set[str]:
         """Ollama model names (without provider prefix) that must be pulled locally."""
-        names = [a.model for a in self.agents.values()] + [self.embeddings_model]
+        names = [a.model for a in self.agents.values()]
         return {n.split("/", 1)[1] for n in names if n.startswith(("ollama/", "ollama_chat/"))}
 
 
@@ -77,4 +76,4 @@ def load_model_routing(path: Path = DEFAULT_MODELS_PATH) -> ModelRouting:
     raw: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
     defaults: dict[str, Any] = raw.get("defaults", {})
     agents = {name: AgentModel(**{**defaults, **cfg}) for name, cfg in raw["agents"].items()}
-    return ModelRouting(agents=agents, embeddings_model=raw["embeddings"]["model"])
+    return ModelRouting(agents=agents)

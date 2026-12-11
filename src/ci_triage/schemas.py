@@ -53,10 +53,12 @@ class Hypothesis(BaseModel):
     """What a specialist agent proposes. The verifier accepts or rejects it."""
 
     agent: str
+    attempt: int = Field(default=1, ge=1)  # 1 = first try, 2+ = after verifier feedback
     category: FailureCategory
-    root_cause: str = Field(min_length=1, max_length=500)
+    root_cause: str = Field(min_length=1, max_length=1000)
     evidence: list[EvidenceSpan]
     confidence: float = Field(ge=0.0, le=1.0)
+    suggested_fix: str | None = Field(default=None, max_length=1000)
 
     @model_validator(mode="after")
     def _require_evidence(self) -> Hypothesis:
