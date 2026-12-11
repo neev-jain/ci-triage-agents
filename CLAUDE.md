@@ -47,18 +47,20 @@ uv run --group demo --env-file .env streamlit run demo/app.py
 ## Status
 
 All six steps are built: setup, data + reducer, baselines + evaluation, multi-agent graph,
-verifier loop + human review, CLI + demo + Docker. 110 tests, CI green (checks + docker jobs).
-Real setup verified 2026-12-11: check_env passes; `ci-triage diagnose --pipeline multi_agent`
-works on all 3 `demo/examples` logs with real Groq + Ollama.
+verifier loop + human review, CLI + demo + Docker. 122 tests, 98% coverage, CI green.
 
-Evaluation (measured 2026-12-11, 10 eval cases, all five pipelines, `results/runs/eval-10/`):
-hit rate 20% heuristic / 60% for every LLM pipeline (labeled lines in the reducer view: 60%); evidence F1 0.12 /
-0.40 single call / 0.43 single agent / 0.45 multi-agent (with or without verifier); 0% made-up
-citations. Findings: the verifier accepted every first answer, and the supervisor routed all 10
-cases to `build`. Cost is ~20k Groq tokens per case across all pipelines, so ~10 cases per day.
+Run 1 (2026-12-11, 10 eval cases, all five pipelines, `results/runs/eval-10/`): hit rate 20%
+heuristic / 60% every LLM pipeline; F1 0.12 / 0.40 single call / 0.41 single agent / 0.45
+multi-agent (verifier on or off); type accuracy 40% heuristic / 30% LLMs (5 of 10 labels are
+`unknown`); routing 3/5. Every miss was a cause hidden by the reducer, with a late symptom cited.
 
-Remaining: label eval cases for type accuracy (`scripts/label_categories.py`, Neev does this);
-extend the run to 30 cases over the next days (cache resumes it); fix supervisor routing.
+Fixed after run 1 (decisions 009, 010): omitted markers count hidden error lines and agents
+are told to read them; verifier rejects answers that skip unread hidden errors before their
+evidence; supervisor prompt has no copyable answer; eval reports routing accuracy.
+
+Next: run 2 = same command on the same 10 eval cases, all five pipelines (needs a full day of
+Groq budget, ~200k tokens; 2026-12-11 attempt was rate-limited at 196,991/200,000). Then put
+run 2 next to run 1 in the README. Later: extend to 30 cases over several days.
 
 Reducer (measured, 788 cases, 200-line budget): evidence kept 75.2% vs 70.9% for "last 200
 lines", cases with some evidence 81.7% vs 73.4%, median tokens 2,640 vs 4,154.
