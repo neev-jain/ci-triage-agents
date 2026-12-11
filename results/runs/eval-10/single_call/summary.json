@@ -1,0 +1,28 @@
+{
+  "pipeline": "single_call",
+  "max_lines": 200,
+  "cases": 10,
+  "valid_output_rate": 1,
+  "evidence_visible_rate": 0.6,
+  "hit_rate": 0.6,
+  "mean_precision": 0.4983,
+  "mean_recall": 0.405,
+  "mean_f1": 0.3999,
+  "unshown_citation_rate": 0.0,
+  "median_cited_lines": 6.0,
+  "median_tokens_in": 3931.5,
+  "median_tokens_out": 170.0,
+  "total_tokens": 41390,
+  "median_latency_s": 14.727,
+  "llm_calls": 10,
+  "cached_calls": 5,
+  "categories": {
+    "test": 7,
+    "build": 1,
+    "infra": 1,
+    "unknown": 1
+  },
+  "labeled_cases": 0,
+  "category_accuracy": null,
+  "group_accuracy": null
+}

@@ -47,10 +47,18 @@ uv run --group demo --env-file .env streamlit run demo/app.py
 ## Status
 
 All six steps are built: setup, data + reducer, baselines + evaluation, multi-agent graph,
-verifier loop + human review, CLI + demo + Docker. 107 tests, 98% coverage.
+verifier loop + human review, CLI + demo + Docker. 110 tests, CI green (checks + docker jobs).
+Real setup verified 2026-12-11: check_env passes; `ci-triage diagnose --pipeline multi_agent`
+works on all 3 `demo/examples` logs with real Groq + Ollama.
 
-Remaining: run the evaluation on real data (label ~30 eval cases, then run all pipelines on the
-same cases) and fill the README results table with the measured numbers.
+Evaluation (measured 2026-12-11, 10 eval cases, all five pipelines, `results/runs/eval-10/`):
+hit rate 20% heuristic / 60% for every LLM pipeline (labeled lines in the reducer view: 60%); evidence F1 0.12 /
+0.40 single call / 0.43 single agent / 0.45 multi-agent (with or without verifier); 0% made-up
+citations. Findings: the verifier accepted every first answer, and the supervisor routed all 10
+cases to `build`. Cost is ~20k Groq tokens per case across all pipelines, so ~10 cases per day.
+
+Remaining: label eval cases for type accuracy (`scripts/label_categories.py`, Neev does this);
+extend the run to 30 cases over the next days (cache resumes it); fix supervisor routing.
 
 Reducer (measured, 788 cases, 200-line budget): evidence kept 75.2% vs 70.9% for "last 200
 lines", cases with some evidence 81.7% vs 73.4%, median tokens 2,638 vs 4,154.

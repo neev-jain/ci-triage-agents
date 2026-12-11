@@ -15,7 +15,7 @@
   "total_tokens": 22698,
   "median_latency_s": 24.496,
   "llm_calls": 5,
-  "cached_calls": 0,
+  "cached_calls": 5,
   "categories": {
     "test": 4,
     "build": 1

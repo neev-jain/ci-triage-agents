@@ -59,13 +59,35 @@ Metrics are defined in [decision 003](docs/decisions/003-how-evidence-is-scored.
 
 | Pipeline | LLM calls / run | Hit rate | Evidence F1 | Made-up citations | Type accuracy | Tokens / run |
 |---|---|---|---|---|---|---|
-| Keyword heuristic (no LLM) | 0 | *pending* | | | | 0 |
-| Single LLM call | 1 | *pending* | | | | |
-| Single agent + tools | *pending* | | | | | |
-| Multi-agent, verifier off | *pending* | | | | | |
-| **Multi-agent (full)** | *pending* | | | | | |
+| Keyword heuristic (no LLM) | 0 | 20% | 0.12 | 0% | *pending* | 0 |
+| Single LLM call | 1.0 | 60% | 0.40 | 0% | *pending* | 4,139 |
+| Single agent + tools | 1.6 | 60% | 0.43 | 0% | *pending* | 7,188 |
+| Multi-agent, verifier off | 2.3 | 60% | 0.45 | 0% | *pending* | 6,675 |
+| **Multi-agent (full)** | 3.3 | 60% | 0.45 | 0% | *pending* | 7,359 |
 
-*Pending: filled in from `scripts/run_eval.py` runs on the eval split.*
+Measured on 10 eval-split cases from 10 different repositories
+(`scripts/run_eval.py --split eval --limit 10`, all five pipelines on the same cases; per-case
+output in `results/runs/eval-10/`). Cloud model: `gpt-oss-120b` on Groq; supervisor:
+`qwen3:1.7b` on Ollama. Multi-agent call and token counts include the local supervisor call.
+Median latency per case: single call 14.7 s, single agent 40.9 s, multi-agent 36.9 s (verifier
+off) and 41.6 s (full).
+
+How to read it:
+- **Small sample.** 10 cases is enough to catch broken pipelines, not to rank close ones: one
+  case moves the hit rate by 10 points. A 30-case run needs about 3 days of Groq's free token
+  budget (about 20k tokens per case across all pipelines); the reply cache makes it resumable.
+- **The reducer view caps scores.** In 4 of the 10 cases the labeled lines were not in the
+  reducer's 200-line view (visible = 60%); every LLM pipeline scored a hit on 6 of 10.
+- **Specialists help evidence quality a little** (F1 0.45 vs 0.43 for the single agent, mostly
+  from recall: 0.49 vs 0.45), at similar token cost.
+- **The verifier changed nothing here.** It accepted every first answer (10 judge calls, 0
+  rejections), so the full system scored the same as "verifier off" while costing ~10% more
+  tokens. No pipeline made up citations on these cases, so there was nothing to catch.
+- **Routing is not working yet.** The local supervisor sent all 10 cases to the build
+  specialist, test failures included. The build specialist still answered "test", "infra" or
+  "config" where it saw fit (6 of 10 answers were "test"), so the specialist prompts were not
+  really compared: improving the supervisor prompt (or using the keyword router) comes next.
+- **Type accuracy is pending** until the cases are hand-labeled (`scripts/label_categories.py`).
 
 The single agent has the same tools and model as the specialists, and the "verifier off" row is
 the same system without verification. So the table answers two separate questions: does
