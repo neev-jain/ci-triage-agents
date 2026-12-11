@@ -48,7 +48,9 @@ CATEGORY_RULES: list[tuple[FailureCategory, re.Pattern[str]]] = [
     (
         FailureCategory.BUILD,
         re.compile(
-            r"compil|syntax ?error|undefined reference|cannot find symbol|error: |error\[e\d+\]"
+            # "(?<![a-z])error:" matches a compiler's "error:" but not Python's "ValueError:"
+            r"compil|syntax ?error|undefined reference|cannot find symbol|(?<![a-z])error: "
+            r"|error\[e\d+\]"
             r"|linker|build failed",
             re.IGNORECASE,
         ),

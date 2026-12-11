@@ -22,10 +22,12 @@ from ci_triage.agents.single_agent import make_single_agent_pipeline
 from ci_triage.agents.single_call import make_single_call_pipeline
 from ci_triage.config import PROJECT_ROOT, AgentModel, Settings, load_model_routing
 from ci_triage.datasets import read_jsonl
+from ci_triage.eval.labels import load_labels
 from ci_triage.eval.runner import run_pipeline, sample_cases
 from ci_triage.llm import LLMClient
 
 CASES_PATH = PROJECT_ROOT / "data" / "processed" / "cases.jsonl"
+LABELS_PATH = PROJECT_ROOT / "data" / "labels" / "categories.jsonl"
 # multi_agent_noverify is an ablation: the same system with the verifier switched off, to
 # measure what verification itself contributes.
 PIPELINES = ("heuristic", "single_call", "single_agent", "multi_agent", "multi_agent_noverify")
@@ -94,7 +96,11 @@ def main() -> int:
     cases = sample_cases(split_cases, args.limit)
     run_dir = PROJECT_ROOT / "results" / "runs" / f"{args.split}-{len(cases)}"
     repos = len({c.repo for c in cases})
-    print(f"{len(cases)} {args.split} cases from {repos} repositories\n")
+    labels = load_labels(LABELS_PATH)
+    labeled = sum(c.case_id in labels for c in cases)
+    print(
+        f"{len(cases)} {args.split} cases from {repos} repositories, {labeled} with type labels\n"
+    )
 
     summaries = []
     for name in args.pipelines:
@@ -107,6 +113,7 @@ def main() -> int:
                 dataset_root=label_dirs[0].parent,
                 out_dir=run_dir / name,
                 max_lines=args.max_lines,
+                labels=labels,
             )
         )
         print()
@@ -119,6 +126,8 @@ def main() -> int:
         ("recall", "mean_recall", "{:.0%}"),
         ("f1", "mean_f1", "{:.0%}"),
         ("unshown", "unshown_citation_rate", "{:.0%}"),
+        ("type", "category_accuracy", "{:.0%}"),
+        ("group", "group_accuracy", "{:.0%}"),
         ("tok in", "median_tokens_in", "{:.0f}"),
         ("tok out", "median_tokens_out", "{:.0f}"),
         ("sec", "median_latency_s", "{:.1f}"),
@@ -127,11 +136,14 @@ def main() -> int:
     print(header)
     print("-" * len(header))
     for s in summaries:
-        cells = "".join(f"{fmt.format(s[key]):>9}" for _, key, fmt in columns)
+        cells = "".join(
+            f"{'-' if s[key] is None else fmt.format(s[key]):>9}" for _, key, fmt in columns
+        )
         print(f"{s['pipeline']!s:<21}{cells}")
     print(
         "\nvisible = labeled lines were in what the pipeline saw (the ceiling for every row)"
         "\nunshown = share of cited lines the pipeline was never shown (made-up citations)"
+        "\ntype/group = failure-type accuracy on labeled cases (group = right specialist area)"
     )
     for s in summaries:
         print(

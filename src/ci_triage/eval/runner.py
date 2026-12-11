@@ -6,11 +6,12 @@ import json
 import random
 import time
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ci_triage.agents.base import CaseInput, Pipeline
 from ci_triage.datasets import LabeledCase, read_log_file
+from ci_triage.eval.labels import GROUPS
 from ci_triage.eval.metrics import (
     CaseScore,
     content_lines,
@@ -20,6 +21,7 @@ from ci_triage.eval.metrics import (
     summarise,
 )
 from ci_triage.reducer import reduce_log, select_relevant
+from ci_triage.schemas import FailureCategory
 
 
 def sample_cases(cases: Sequence[LabeledCase], limit: int, *, seed: int = 7) -> list[LabeledCase]:
@@ -50,7 +52,10 @@ def run_pipeline(
     dataset_root: Path,
     out_dir: Path,
     max_lines: int = 200,
+    labels: Mapping[str, FailureCategory] | None = None,
 ) -> dict[str, object]:
+    """`labels`: human failure-type labels by case id, for category accuracy (optional)."""
+    labels = labels or {}
     out_dir.mkdir(parents=True, exist_ok=True)
     scores: list[CaseScore] = []
     tokens_in: list[int] = []
@@ -58,6 +63,8 @@ def run_pipeline(
     latencies: list[float] = []
     categories: list[str] = []
     llm_calls = cached_calls = 0
+    exact: list[bool] = []
+    group: list[bool] = []
 
     with (out_dir / "predictions.jsonl").open("w", encoding="utf-8") as predictions:
         for i, case in enumerate(cases, start=1):
@@ -85,11 +92,16 @@ def run_pipeline(
             llm_calls += len(output.calls)
             cached_calls += sum(c.cached for c in output.calls)
             categories.append(report.category.value if report else "error")
+            label = labels.get(case.case_id)
+            if label is not None:  # a missing report counts as wrong
+                exact.append(report is not None and report.category is label)
+                group.append(report is not None and GROUPS[report.category] == GROUPS[label])
 
             record = {
                 "case_id": case.case_id,
                 "repo": case.repo,
                 "gold": case.evidence.model_dump(),
+                "label": label.value if label else None,
                 "report": report.model_dump(mode="json") if report else None,
                 "error": output.error,
                 "models": sorted({c.model for c in output.calls}),
@@ -116,6 +128,9 @@ def run_pipeline(
             cached_calls=cached_calls,
             categories=categories,
         ),
+        "labeled_cases": len(exact),
+        "category_accuracy": round(sum(exact) / len(exact), 4) if exact else None,
+        "group_accuracy": round(sum(group) / len(group), 4) if group else None,
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary

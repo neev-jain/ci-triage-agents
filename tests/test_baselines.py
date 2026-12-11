@@ -36,6 +36,8 @@ def test_guess_category_rules() -> None:
     assert guess_category("main.c:3: error: expected ';'") is FailureCategory.BUILD
     assert guess_category("No space left on device") is FailureCategory.INFRASTRUCTURE
     assert guess_category("all good") is FailureCategory.UNKNOWN
+    # a Python exception name is not a compiler error
+    assert guess_category("ValueError: bad value 3") is FailureCategory.UNKNOWN
 
 
 def test_heuristic_skips_boilerplate_and_flags_for_review() -> None:
