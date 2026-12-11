@@ -93,8 +93,10 @@ UNREAD_GROUP_GAP = 5  # error lines this close together form one group
 
 
 class RouteDecision(BaseModel):
-    specialists: list[SpecialistName] = Field(min_length=1)
+    # Reason first, matching the prompt: the model writes its reasoning before it commits to a
+    # specialist, instead of picking one and justifying it afterwards.
     reason: str = Field(default="", max_length=500)
+    specialists: list[SpecialistName] = Field(min_length=1)
 
     @field_validator("specialists", mode="before")
     @classmethod
@@ -130,6 +132,7 @@ class Review:
 
 class TriageState(TypedDict, total=False):
     case: CaseInput
+    route: str  # the supervisor's first choice, for the routing-accuracy metric
     attempt: int
     pending: list[str]  # specialists to run in the next round
     feedback: dict[str, str]  # verifier feedback for each specialist being retried
@@ -156,14 +159,27 @@ class SpecialistTask(TypedDict):
 # ---------------------------------------------------------------- prompts
 
 
+# The format line uses a neutral placeholder and there is one example per specialist: with a
+# single example showing ["build"], the 1.7B model sent all 10 eval cases to build.
 SUPERVISOR_PROMPT = """\
 You route failed CI jobs to the right specialist. Specialists:
-- test: failing tests, assertion errors, test crashes
+- test: a test ran and failed: assertion errors, failing test cases, crashes during tests
 - build: compile, syntax, linker and type errors; missing or conflicting packages; bad config
-- infra: timeouts, network errors, full disk, killed processes, random or flaky failures
+- infra: timeouts, network or DNS errors, full disk, killed processes, random or flaky failures
 
 Pick the ONE specialist most likely to find the cause. Add a second only if the lines are \
-genuinely ambiguous. Reply with JSON only: {"specialists": ["build"], "reason": "short reason"}
+genuinely ambiguous. A last line like "exited with 1" says nothing: judge by the errors.
+
+Examples:
+"AssertionError: expected 3, got 2" and "1 failed, 40 passed"
+-> {"reason": "an assertion failed inside a test", "specialists": ["test"]}
+"src/main.c:12: error: 'foo' undeclared" and "make: *** [main.o] Error 1"
+-> {"reason": "the compiler rejected the code", "specialists": ["build"]}
+"curl: (28) Connection timed out" and "No output has been received in the last 10m"
+-> {"reason": "the network timed out on the CI machine", "specialists": ["infra"]}
+
+Reply with JSON only, reason first:
+{"reason": "<one short sentence>", "specialists": ["<test, build or infra>"]}
 """
 
 JUDGE_PROMPT = """\
@@ -336,6 +352,7 @@ def build_graph(
             names = [fallback] if fallback else list(SPECIALISTS)
             detail = f"model failed ({(error or '')[:120]}); keyword fallback to {', '.join(names)}"
         return {
+            "route": names[0],
             "attempt": 1,
             "pending": names,
             "feedback": {},
@@ -590,6 +607,7 @@ def make_multi_agent_pipeline(
             calls=final.get("calls", []),
             seen_lines=set(final.get("seen", [])),
             trace=final.get("trace", []),
+            route=final.get("route"),
         )
         if not hypotheses and errors:
             # Every specialist failed (e.g. rate limit): an error, not an "unknown" diagnosis.

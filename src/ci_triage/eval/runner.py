@@ -65,6 +65,7 @@ def run_pipeline(
     llm_calls = cached_calls = 0
     exact: list[bool] = []
     group: list[bool] = []
+    routing: list[bool] = []  # multi-agent only: supervisor's first pick vs labeled group
 
     with (out_dir / "predictions.jsonl").open("w", encoding="utf-8") as predictions:
         for i, case in enumerate(cases, start=1):
@@ -96,6 +97,9 @@ def run_pipeline(
             if label is not None:  # a missing report counts as wrong
                 exact.append(report is not None and report.category is label)
                 group.append(report is not None and GROUPS[report.category] == GROUPS[label])
+                # "unknown" labels have no right specialist, so they are not scored
+                if output.route is not None and GROUPS[label] != "unknown":
+                    routing.append(output.route == GROUPS[label])
 
             record = {
                 "case_id": case.case_id,
@@ -108,6 +112,7 @@ def run_pipeline(
                 "tokens_in": tokens_in[-1],
                 "tokens_out": tokens_out[-1],
                 "tool_lines_read": len(output.seen_lines),
+                "route": output.route,
                 "trace": [event.__dict__ for event in output.trace],
                 "score": score.__dict__,
             }
@@ -131,6 +136,8 @@ def run_pipeline(
         "labeled_cases": len(exact),
         "category_accuracy": round(sum(exact) / len(exact), 4) if exact else None,
         "group_accuracy": round(sum(group) / len(group), 4) if group else None,
+        "routed_cases": len(routing),
+        "routing_accuracy": round(sum(routing) / len(routing), 4) if routing else None,
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary

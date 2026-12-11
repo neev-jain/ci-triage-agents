@@ -53,6 +53,7 @@ class PipelineOutput:
     error: str | None = None
     seen_lines: set[int] = field(default_factory=set)  # original lines read through tools
     trace: list[TraceEvent] = field(default_factory=list)
+    route: str | None = None  # specialist the supervisor picked first (multi-agent only)
 
 
 Pipeline = Callable[[CaseInput], PipelineOutput]

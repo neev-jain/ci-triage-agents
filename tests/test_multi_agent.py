@@ -6,6 +6,7 @@ import httpx
 
 from ci_triage.agents.base import CaseInput
 from ci_triage.agents.multi_agent import (
+    SUPERVISOR_PROMPT,
     RouteDecision,
     build_graph,
     check_evidence,
@@ -95,6 +96,7 @@ def test_happy_path_routes_verifies_and_reports() -> None:
         "reporter",
     ]
     assert provider.asked == ["supervisor", "build", "judge"]
+    assert output.route == "build"
 
 
 def test_citation_of_missing_lines_is_rejected_by_code_then_fixed() -> None:
@@ -274,3 +276,11 @@ def test_verifier_rejects_a_symptom_when_hidden_errors_come_first() -> None:
     assert report.verifier_attempts == 2
     assert provider.asked.count("judge") == 1  # the symptom never reached the LLM judge
     assert "rejected (code)" in output.trace[2].detail
+
+
+def test_supervisor_prompt_does_not_favour_one_specialist() -> None:
+    # A single ["build"] example made the 1.7B model route everything to build
+    for name in ("test", "build", "infra"):
+        assert SUPERVISOR_PROMPT.count(f'"specialists": ["{name}"]') == 1
+    assert SUPERVISOR_PROMPT.index('"reason"') < SUPERVISOR_PROMPT.index('"specialists"')
+    assert list(RouteDecision.model_fields) == ["reason", "specialists"]

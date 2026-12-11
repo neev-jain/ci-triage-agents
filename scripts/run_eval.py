@@ -89,6 +89,7 @@ def main() -> int:
         ("unshown", "unshown_citation_rate", "{:.0%}"),
         ("type", "category_accuracy", "{:.0%}"),
         ("group", "group_accuracy", "{:.0%}"),
+        ("route", "routing_accuracy", "{:.0%}"),
         ("tok in", "median_tokens_in", "{:.0f}"),
         ("tok out", "median_tokens_out", "{:.0f}"),
         ("sec", "median_latency_s", "{:.1f}"),
@@ -105,6 +106,8 @@ def main() -> int:
         "\nvisible = labeled lines were in what the pipeline saw (the ceiling for every row)"
         "\nunshown = share of cited lines the pipeline was never shown (made-up citations)"
         "\ntype/group = failure-type accuracy on labeled cases (group = right specialist area)"
+        "\nroute = supervisor's first specialist matches the label's group (multi-agent only;"
+        " cases labeled unknown are left out)"
     )
     for s in summaries:
         print(

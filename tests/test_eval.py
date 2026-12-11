@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 from ci_triage.agents.base import CaseInput, PipelineOutput
@@ -6,7 +7,7 @@ from ci_triage.agents.heuristic import heuristic_pipeline
 from ci_triage.datasets import LabeledCase
 from ci_triage.eval.metrics import gold_lines, score_case
 from ci_triage.eval.runner import run_pipeline, sample_cases
-from ci_triage.schemas import EvidenceSpan
+from ci_triage.schemas import EvidenceSpan, FailureCategory
 
 ALL = set(range(1, 100))
 
@@ -116,3 +117,49 @@ def test_runner_records_pipeline_errors(tmp_path: Path) -> None:
     assert (summary["valid_output_rate"], summary["categories"]) == (0.0, {"error": 1})
     record = json.loads((tmp_path / "out" / "predictions.jsonl").read_text())
     assert record["error"] == "model unavailable"
+
+
+def _routed(route: str | None) -> Callable[[CaseInput], PipelineOutput]:
+    """A fake pipeline that only reports which specialist its supervisor picked."""
+
+    def pipeline(_: CaseInput) -> PipelineOutput:
+        return PipelineOutput(report=None, error="not needed here", route=route)
+
+    return pipeline
+
+
+def test_routing_accuracy_compares_first_specialist_with_the_label_group(tmp_path: Path) -> None:
+    [case] = _dataset(tmp_path)
+    for route, label, expected in [
+        ("test", FailureCategory.TEST_FAILURE, 1.0),
+        ("build", FailureCategory.TEST_FAILURE, 0.0),
+        ("build", FailureCategory.DEPENDENCY, 1.0),  # dependency belongs to the build group
+    ]:
+        summary = run_pipeline(
+            "multi",
+            _routed(route),
+            [case],
+            dataset_root=tmp_path,
+            out_dir=tmp_path / "out",
+            labels={case.case_id: label},
+        )
+        assert (summary["routed_cases"], summary["routing_accuracy"]) == (1, expected)
+    record = json.loads((tmp_path / "out" / "predictions.jsonl").read_text())
+    assert record["route"] == "build"
+
+
+def test_routing_skips_unknown_labels_and_pipelines_without_a_supervisor(tmp_path: Path) -> None:
+    [case] = _dataset(tmp_path)
+    for pipeline, label in [
+        (_routed("build"), FailureCategory.UNKNOWN),
+        (_routed(None), FailureCategory.BUILD),
+    ]:
+        summary = run_pipeline(
+            "x",
+            pipeline,
+            [case],
+            dataset_root=tmp_path,
+            out_dir=tmp_path / "out",
+            labels={case.case_id: label},
+        )
+        assert (summary["routed_cases"], summary["routing_accuracy"]) == (0, None)
