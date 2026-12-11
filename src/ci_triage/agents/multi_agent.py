@@ -9,7 +9,8 @@
 - specialists (cloud model + log tools): test, build, infra. Each has a focused prompt and can
   search/read the full log. They run in parallel and each proposes a Hypothesis.
 - verifier: first plain-code checks (do the cited lines exist? were they ever shown to the
-  agent? is the citation focused?), then an LLM judge that reads ONLY the cited lines and
+  agent? is the citation focused? did the agent skip hidden error lines that come before its
+  evidence?), then an LLM judge that reads ONLY the cited lines and
   decides whether they support the claimed cause. Rejected hypotheses go back to their
   specialist with the reason, up to `max_attempts` rounds in total.
 - reporter (plain code): turns the accepted hypothesis into a TriageReport. If nothing was
@@ -81,6 +82,11 @@ CATEGORY_TO_SPECIALIST: dict[FailureCategory, str] = {
 MAX_HINT_LINES = 40
 MAX_CITED_LINES = 30  # the prompt asks for 15; more than double that is not a focused answer
 JUDGE_CONTEXT = 3
+# Hidden-error check (decision 008): name at most this many groups of unread error lines, each
+# at most one read_lines call long, so a specialist can always satisfy it in one retry.
+MAX_UNREAD_GROUPS = 3
+UNREAD_GROUP_LINES = 40
+UNREAD_GROUP_GAP = 5  # error lines this close together form one group
 
 
 # ---------------------------------------------------------------- model outputs
@@ -220,8 +226,42 @@ def cited_excerpt(raw_log: str, evidence: Sequence[EvidenceSpan]) -> str:
     )
 
 
+def unread_error_groups(
+    h: Hypothesis, *, hidden_errors: Sequence[int], seen: set[int]
+) -> list[tuple[int, int]]:
+    """Groups of error-looking lines, hidden before the first cited line, never read.
+
+    A late symptom ("3 tests failed", "exited with 1") always supports a claim about that
+    symptom, so the LLM judge accepts it. The real cause is often an earlier error the reducer
+    left out. Only the EARLIEST groups are named, and they are fixed before filtering out the
+    ones already read: otherwise each retry would name new groups and could never pass.
+    """
+    cited = [n for s in h.evidence for n in range(s.start_line, s.end_line + 1)]
+    if not cited:
+        return []
+    first_cited = min(cited)
+    groups: list[list[int]] = []
+    for n in sorted(n for n in hidden_errors if n < first_cited):
+        if groups and n - groups[-1][-1] <= UNREAD_GROUP_GAP:
+            groups[-1].append(n)
+        else:
+            groups.append([n])
+    named = [(g[0], min(g[-1], g[0] + UNREAD_GROUP_LINES - 1)) for g in groups]
+    return [
+        (start, end)
+        for start, end in named[:MAX_UNREAD_GROUPS]
+        if not seen.intersection(range(start, end + 1))
+    ]
+
+
 def check_evidence(
-    h: Hypothesis, *, log_line_count: int, hidden: set[int], seen: set[int], content: set[int]
+    h: Hypothesis,
+    *,
+    log_line_count: int,
+    hidden: set[int],
+    seen: set[int],
+    content: set[int],
+    hidden_errors: Sequence[int] = (),
 ) -> list[str]:
     """Plain-code checks on a hypothesis's citations. Returns problems (empty = passed)."""
     cited = {n for s in h.evidence for n in range(s.start_line, s.end_line + 1)}
@@ -245,6 +285,14 @@ def check_evidence(
     if len(real) > MAX_CITED_LINES:
         problems.append(
             f"You cited {len(real)} lines. Cite at most 15 lines that show the actual cause."
+        )
+    unread = unread_error_groups(h, hidden_errors=hidden_errors, seen=seen)
+    if unread:
+        where = ", ".join(f"{a}" if a == b else f"{a}-{b}" for a, b in unread)
+        problems.append(
+            f"Error-looking lines that come before your evidence were omitted from the log you "
+            f"saw, and you never read them: lines {where}. Read them with read_lines. If one "
+            "of them is the real cause, cite it; if not, keep your answer."
         )
     return problems
 
@@ -375,6 +423,7 @@ def build_graph(
 
         log_line_count = len(case.raw_log.split("\n"))
         hidden = case.view.hidden_original_lines()
+        hidden_errors = case.view.hidden_error_lines()
         seen = set(state.get("seen", []))
         content = content_line_numbers(case.raw_log)
         reviews: list[Review] = []
@@ -384,7 +433,12 @@ def build_graph(
                 reviews.append(Review(h.agent, attempt, False, "skipped", "no cause identified"))
                 continue
             problems = check_evidence(
-                h, log_line_count=log_line_count, hidden=hidden, seen=seen, content=content
+                h,
+                log_line_count=log_line_count,
+                hidden=hidden,
+                seen=seen,
+                content=content,
+                hidden_errors=hidden_errors,
             )
             if problems:
                 reviews.append(Review(h.agent, attempt, False, "code", " ".join(problems)))

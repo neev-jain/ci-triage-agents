@@ -11,9 +11,10 @@ from ci_triage.agents.multi_agent import (
     check_evidence,
     hint_lines,
     make_multi_agent_pipeline,
+    unread_error_groups,
 )
 from ci_triage.config import AgentModel
-from ci_triage.llm import Completion, LLMClient, Messages
+from ci_triage.llm import Completion, LLMClient, Messages, ToolCall
 from ci_triage.reducer import reduce_log, select_relevant
 from ci_triage.schemas import EvidenceSpan, FailureCategory, Hypothesis
 
@@ -38,7 +39,7 @@ MODELS = {
     for role in ("supervisor", "test_analyst", "build_analyst", "infra_analyst", "verifier")
 }
 
-Reply = Callable[[Messages], str]
+Reply = Callable[[Messages], str | Completion]
 
 
 class RoleProvider:
@@ -62,8 +63,8 @@ class RoleProvider:
         reply = self.replies[role]
         if isinstance(reply, str) and reply == "ERROR":
             raise httpx.ConnectError("model down")
-        text = reply(messages) if callable(reply) else reply
-        return Completion(text, 400, 40)
+        answer = reply(messages) if callable(reply) else reply
+        return answer if isinstance(answer, Completion) else Completion(answer, 400, 40)
 
 
 def route(*names: str) -> str:
@@ -191,3 +192,85 @@ def test_graph_shape_can_be_drawn_for_the_readme() -> None:
     mermaid = graph.get_graph().draw_mermaid()
     for node in ("supervisor", "specialist", "verifier", "reporter"):
         assert node in mermaid
+
+
+def hypothesis(start: int, end: int) -> Hypothesis:
+    return Hypothesis(
+        agent="test",
+        category=FailureCategory.TEST_FAILURE,
+        root_cause="x",
+        evidence=[EvidenceSpan(start_line=start, end_line=end)],
+        confidence=0.9,
+    )
+
+
+def test_unread_error_groups_names_the_earliest_groups_before_the_evidence() -> None:
+    hidden_errors = [10, 12, 30, 50, 70, 290]  # 10 and 12 are close: one group
+    groups = unread_error_groups(hypothesis(200, 201), hidden_errors=hidden_errors, seen=set())
+    assert groups == [(10, 12), (30, 30), (50, 50)]  # at most 3; 290 comes after the evidence
+
+
+def test_unread_error_groups_are_satisfied_by_reading_them() -> None:
+    h = hypothesis(200, 201)
+    hidden_errors = [10, 30, 50, 70]
+    assert unread_error_groups(h, hidden_errors=hidden_errors, seen={30}) == [(10, 10), (50, 50)]
+    # Reading the named groups is enough: later groups (70) are not named on the retry
+    assert unread_error_groups(h, hidden_errors=hidden_errors, seen={10, 30, 50}) == []
+
+
+def test_unread_error_groups_are_capped_to_one_read_call() -> None:
+    groups = unread_error_groups(hypothesis(500, 500), hidden_errors=range(100, 200, 3), seen=set())
+    assert groups == [(100, 139)]
+
+
+def test_unread_error_groups_ignore_errors_after_the_evidence() -> None:
+    assert unread_error_groups(hypothesis(5, 6), hidden_errors=[50, 60], seen=set()) == []
+
+
+# Root cause early in the log, symptoms at the end; a tight budget hides the cause.
+EARLY = [*NOISE]
+EARLY[49] = "fatal: unable to access 'https://github.com/acme/vendor.git': Could not resolve host"
+EARLY[297] = "FAILED tests/test_vendor.py::test_import - ModuleNotFoundError"
+EARLY += ['The command "make test" exited with 1.']
+EARLY_LOG = "\n".join(EARLY)
+EARLY_CASE = CaseInput(
+    "C++/acme@engine/failed/2",
+    "C++",
+    EARLY_LOG,
+    select_relevant(reduce_log(EARLY_LOG), max_lines=45),
+)
+SYMPTOM = {
+    **GOOD,
+    "category": "test",
+    "root_cause": "a test failed",
+    "evidence": [{"start_line": 298, "end_line": 298}],
+}
+CAUSE = {
+    **GOOD,
+    "category": "infra",
+    "root_cause": "git could not resolve github.com",
+    "evidence": [{"start_line": 50, "end_line": 50}],
+}
+
+
+def test_verifier_rejects_a_symptom_when_hidden_errors_come_first() -> None:
+    assert 50 in EARLY_CASE.view.hidden_error_lines()  # the reducer hid the real cause
+
+    def specialist(messages: Messages) -> str | Completion:
+        last = str(messages[-1]["content"])
+        if "you never read them: lines 50" in last:  # verifier feedback names the range
+            return Completion(
+                "", 400, 40, (ToolCall("c1", "read_lines", '{"start": 45, "end": 55}'),)
+            )
+        if messages[-1]["role"] == "tool":
+            return json.dumps(CAUSE)
+        return json.dumps(SYMPTOM)
+
+    provider = RoleProvider(supervisor=route("test"), test=specialist, judge=verdict(True))
+    client = LLMClient({"groq": provider, "ollama": provider})
+    output = make_multi_agent_pipeline(client, MODELS)(EARLY_CASE)
+    report = output.report
+    assert report is not None and report.evidence[0].start_line == 50
+    assert report.verifier_attempts == 2
+    assert provider.asked.count("judge") == 1  # the symptom never reached the LLM judge
+    assert "rejected (code)" in output.trace[2].detail
