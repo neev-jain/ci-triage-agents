@@ -16,8 +16,8 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install Python and dependencies
-        run: uv sync --locked
+      - name: Install Python and dependencies (including the demo group)
+        run: uv sync --locked --group demo
 
       - name: Lint
         run: uv run ruff check .
@@ -28,5 +28,24 @@ jobs:
       - name: Type check
         run: uv run mypy
 
-      - name: Tests
-        run: uv run pytest
+      - name: Tests with coverage
+        run: uv run pytest --cov=ci_triage --cov-report=term-missing:skip-covered
+
+  docker:
+    # Proves the Dockerfile still builds and the demo starts and reports healthy.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t ci-triage .
+
+      - name: Start demo and wait for health check
+        run: |
+          docker run -d --name demo -p 8501:8501 ci-triage
+          for i in $(seq 1 30); do
+            if curl -fs http://localhost:8501/_stcore/health; then exit 0; fi
+            sleep 2
+          done
+          docker logs demo
+          exit 1

@@ -9,11 +9,16 @@ dependencies = [
     "langgraph>=1.0",
     "openai>=1.60",
     "pydantic>=2.8",
-    "python-dotenv>=1.0",
     "pyyaml>=6.0",
 ]
 
+[project.scripts]
+ci-triage = "ci_triage.cli:main"
+
 [dependency-groups]
+demo = [
+    "streamlit>=1.40",
+]
 dev = [
     "mypy>=1.11",
     "pre-commit>=3.8",

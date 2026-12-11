@@ -1,0 +1,18 @@
+# Web demo at http://localhost:8501
+#   docker compose up --build
+# Keys come from .env at run time (never baked into the image).
+# The supervisor uses Ollama on the host. In WSL, start Ollama listening beyond localhost:
+#   sudo systemctl edit ollama  ->  [Service] Environment="OLLAMA_HOST=0.0.0.0"
+# Without Ollama, the supervisor falls back to keyword routing and everything still works.
+services:
+  demo:
+    build: .
+    ports:
+      - "8501:8501"
+    env_file: .env
+    environment:
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./.cache:/app/.cache   # share the LLM reply cache with local runs

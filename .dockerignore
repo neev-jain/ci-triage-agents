@@ -1,0 +1,12 @@
+# Never send secrets, data or local environments into the image
+.env
+.git
+.venv
+.cache
+data/raw
+data/processed
+results/runs
+**/__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache

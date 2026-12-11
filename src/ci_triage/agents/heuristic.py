@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from ci_triage.agents.base import CaseInput, PipelineOutput
+from ci_triage.agents.base import CaseInput, PipelineOutput, TraceEvent
 from ci_triage.reducer.core import STRONG_HINTS, LogLine
 from ci_triage.schemas import Diagnosis, EvidenceSpan, FailureCategory
 
@@ -83,12 +83,13 @@ def heuristic_pipeline(case: CaseInput) -> PipelineOutput:
             evidence=[],
             confidence=0.0,
         )
-        return PipelineOutput(diagnosis.to_report(case.case_id))
+        trace = [TraceEvent("heuristic", "no error line found")]
+        return PipelineOutput(diagnosis.to_report(case.case_id), trace=trace)
 
     start = hits[-1]
     window: list[LogLine] = [lines[start]]
     for line in lines[start + 1 : start + 1 + FOLLOWING_LINES]:
-        if line.synthetic:
+        if line.synthetic or BOILERPLATE.search(line.text):
             break
         window.append(line)
     before = [line for line in lines[max(0, start - CONTEXT_BEFORE) : start] if not line.synthetic]
@@ -99,4 +100,7 @@ def heuristic_pipeline(case: CaseInput) -> PipelineOutput:
         evidence=[EvidenceSpan(start_line=window[0].orig_start, end_line=window[-1].orig_end)],
         confidence=0.3,
     )
-    return PipelineOutput(diagnosis.to_report(case.case_id))
+    detail = f"{diagnosis.category.value} from keywords, cites line {window[0].orig_start}"
+    return PipelineOutput(
+        diagnosis.to_report(case.case_id), trace=[TraceEvent("heuristic", detail)]
+    )

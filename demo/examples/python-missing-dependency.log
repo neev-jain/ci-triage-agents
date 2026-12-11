@@ -1,0 +1,12 @@
+Worker information
+hostname: worker-org-c-1-1234
+$ python --version
+Python 3.11.4
+$ pip install -r requirements.txt
+Collecting requests==2.31.0
+  Downloading requests-2.31.0-py3-none-any.whl (62 kB)
+Collecting pyyamll>=6.0
+ERROR: Could not find a version that satisfies the requirement pyyamll>=6.0 (from versions: none)
+ERROR: No matching distribution found for pyyamll>=6.0
+The command "pip install -r requirements.txt" failed and exited with 1 during .
+Your build has been stopped.

@@ -107,9 +107,22 @@ class Provider(Protocol):
 class OpenAICompatibleProvider:
     """Groq and Gemini both accept OpenAI-style requests, so one class serves both."""
 
-    def __init__(self, base_url: str, api_key: str, *, max_retries: int = 5) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        *,
+        max_retries: int = 5,
+        # An httpx-style client; tests inject one with a fake transport. Typed as Any because
+        # the openai SDK ships its own fork of httpx, and both client types work at runtime.
+        http_client: Any = None,
+    ) -> None:
         self._client = openai.OpenAI(
-            base_url=base_url, api_key=api_key, max_retries=max_retries, timeout=120
+            base_url=base_url,
+            api_key=api_key,
+            max_retries=max_retries,
+            timeout=120,
+            http_client=http_client,
         )
 
     def complete(
@@ -156,8 +169,8 @@ class OpenAICompatibleProvider:
 class OllamaProvider:
     """Local models through Ollama's native API, which lets us turn qwen3's thinking off."""
 
-    def __init__(self, base_url: str) -> None:
-        self._client = httpx.Client(base_url=base_url, timeout=300)
+    def __init__(self, base_url: str, *, transport: httpx.BaseTransport | None = None) -> None:
+        self._client = httpx.Client(base_url=base_url, timeout=300, transport=transport)
 
     def complete(
         self,

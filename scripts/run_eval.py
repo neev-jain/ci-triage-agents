@@ -15,59 +15,14 @@ from __future__ import annotations
 import argparse
 import sys
 
-from ci_triage.agents.base import Pipeline
-from ci_triage.agents.heuristic import heuristic_pipeline
-from ci_triage.agents.multi_agent import make_multi_agent_pipeline
-from ci_triage.agents.single_agent import make_single_agent_pipeline
-from ci_triage.agents.single_call import make_single_call_pipeline
-from ci_triage.config import PROJECT_ROOT, AgentModel, Settings, load_model_routing
+from ci_triage.config import PROJECT_ROOT
 from ci_triage.datasets import read_jsonl
 from ci_triage.eval.labels import load_labels
 from ci_triage.eval.runner import run_pipeline, sample_cases
-from ci_triage.llm import LLMClient
+from ci_triage.factory import PIPELINES, make_pipeline
 
 CASES_PATH = PROJECT_ROOT / "data" / "processed" / "cases.jsonl"
 LABELS_PATH = PROJECT_ROOT / "data" / "labels" / "categories.jsonl"
-# multi_agent_noverify is an ablation: the same system with the verifier switched off, to
-# measure what verification itself contributes.
-PIPELINES = ("heuristic", "single_call", "single_agent", "multi_agent", "multi_agent_noverify")
-MULTI_AGENT_ROLES = ("supervisor", "test_analyst", "build_analyst", "infra_analyst", "verifier")
-
-
-def build_pipeline(name: str, args: argparse.Namespace) -> Pipeline:
-    if name == "heuristic":
-        return heuristic_pipeline
-    routing = load_model_routing()
-    client = LLMClient.from_settings(Settings.from_env(), use_cache=not args.no_cache)
-
-    def agent(role: str) -> AgentModel:
-        config = routing.for_agent(role)
-        if args.model and not config.is_local:  # one cloud model for every pipeline: fair
-            config = config.model_copy(update={"model": args.model, "extra": {}})
-        return config
-
-    if name == "single_call":
-        return make_single_call_pipeline(
-            client, agent("baseline_single_call"), use_fallback=args.allow_fallback
-        )
-    if name == "single_agent":
-        return make_single_agent_pipeline(
-            client,
-            agent("baseline_single_agent"),
-            max_tool_rounds=args.tool_rounds,
-            use_fallback=args.allow_fallback,
-        )
-    if name in ("multi_agent", "multi_agent_noverify"):
-        settings = Settings.from_env()
-        return make_multi_agent_pipeline(
-            client,
-            {role: agent(role) for role in MULTI_AGENT_ROLES},
-            verify=name == "multi_agent",
-            max_attempts=1 + settings.max_verifier_retries,
-            max_tool_rounds=args.tool_rounds,
-            use_fallback=args.allow_fallback,
-        )
-    raise ValueError(f"unknown pipeline {name!r}")
 
 
 def main() -> int:
@@ -108,7 +63,13 @@ def main() -> int:
         summaries.append(
             run_pipeline(
                 name,
-                build_pipeline(name, args),
+                make_pipeline(
+                    name,
+                    model_override=args.model,
+                    use_cache=not args.no_cache,
+                    allow_fallback=args.allow_fallback,
+                    tool_rounds=args.tool_rounds,
+                ),
                 cases,
                 dataset_root=label_dirs[0].parent,
                 out_dir=run_dir / name,
